@@ -361,9 +361,65 @@ function makeXlsx(rows,sheetName='تقرير سند'){
  for(const [name,content] of Object.entries(files)){let nb=enc.encode(name),data=enc.encode(content),crc=crc32(data),local=new Uint8Array([...u32(0x04034b50),...u16(20),...u16(0),...u16(0),...u16(0),...u16(0),...u32(crc),...u32(data.length),...u32(data.length),...u16(nb.length),...u16(0),...nb,...data]);chunks.push(local);let cd=new Uint8Array([...u32(0x02014b50),...u16(20),...u16(20),...u16(0),...u16(0),...u16(0),...u16(0),...u32(crc),...u32(data.length),...u32(data.length),...u16(nb.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(0),...u32(offset),...nb]);central.push(cd);offset+=local.length}
  let centralSize=central.reduce((a,b)=>a+b.length,0),end=new Uint8Array([...u32(0x06054b50),...u16(0),...u16(0),...u16(files.length),...u16(files.length),...u32(centralSize),...u32(offset),...u16(0)]);return new Blob([...chunks,...central,end],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
-function exportSelectedReportXlsx(){let rows=selectedReport(),def=reportDefinitions().find(x=>x.id===reportType)||reportDefinitions()[0],data=monthlyReportData();let out=[['تقرير سند لرعاية مرضى الكلى'],['نوع التقرير',def.label],['الشهر والسنة',selectedMonth],['الجهة المتبرعة',reportDonor==='all'?'جميع الجهات':reportDonor],['دورة التوزيع',reportDistribution==='all'?'جميع الدورات المطابقة':reportDistribution],['عدد النتائج',rows.length],[],['م','اسم المريض','رقم الملف','الجنس','حالة المعاينة','حالة الاستلام']];rows.forEach((p,i)=>{let r=data.monthRecords[key(p)];out.push([i+1,p.name,p.id,p.gender||'',r?.seen?'تمت المعاينة':'لم تتم المعاينة',data.receivedIds.has(key(p))?'تم الاستلام':'لم يستلم'])});let blob=makeXlsx(out,'تقرير سند');let url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='تقرير-سند-'+reportType+'-'+selectedMonth+(reportDistribution!=='all'?'-'+reportDistribution:(reportDonor!=='all'?'-جهة-محددة':''))+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)}
-function exportInactiveCSV(){let rows=[['رقم الملف','اسم المريض','الجنس','سبب التعطيل','تفاصيل السبب','تاريخ التعطيل'],...patients.filter(p=>p.active===false).map(p=>[p.id,p.name,p.gender||'',p.inactiveReason||'',p.inactiveDetails||'',p.inactiveAt||''])];let blob=makeXlsx(rows,'المرضى غير النشطين');let url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='المرضى-غير-النشطين.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)}
-function settings(){return `<div class="panel"><h3>أمان مسؤول النظام</h3><p class="muted">يُطلب رمز PIN عند تعطيل مريض أو إعادة تفعيله. احفظ الرمز في مكان آمن.</p><button onclick="changeAdminPin()">تغيير رمز PIN</button></div><div class="panel"><h3>تحديث كشف المرضى</h3><p>ارفع ملف Excel بصيغة XLSX أو CSV (حتى لو كانت العناوين بعد عدة صفوف). تتم مقارنة المرضى حسب رقم الهوية. لن تُحذف سجلات الاستلام السابقة.</p><input type="file" id="excel" accept=".xlsx,.csv" onchange="importFile(this.files[0])"><div id="preview"></div></div><div class="panel"><h3>النسخ الاحتياطي</h3><p class="notice">احفظ نسخة احتياطية بعد كل يوم توزيع. تحتوي النسخة على بيانات شخصية، فاحتفظ بها في مكان آمن ولا تشاركها عبر روابط عامة.</p><div class="actions"><button onclick="backup()">تنزيل نسخة احتياطية JSON</button><button class="secondary" onclick="document.getElementById('restore').click()">استعادة نسخة</button><input id="restore" class="hidden" type="file" accept=".json" onchange="restoreFile(this.files[0])"></div></div><div class="panel"><h3>إعادة ضبط بيانات التجربة</h3><p class="notice">يمسح هذا الإجراء جميع سجلات المعاينة والاستلام في جميع الأشهر، مع الاحتفاظ بكشف المرضى الحالي وأسمائهم وأرقامهم. لا يمكن التراجع إلا باستعادة نسخة احتياطية سابقة.</p><button class="danger" onclick="resetTrialRecords()">مسح جميع المعاينات والتسليمات التجريبية</button></div>`}
+function exportSelectedReportXlsx(){
+  try {
+    let rows = selectedReport();
+    let def = reportDefinitions().find(x => x.id === reportType) || reportDefinitions()[0];
+    let data = monthlyReportData();
+
+    let out = [
+      ['تقرير سند لرعاية مرضى الكلى'],
+      ['نوع التقرير', def.label],
+      ['الشهر والسنة', selectedMonth],
+      ['الجهة المتبرعة', reportDonor === 'all' ? 'جميع الجهات' : reportDonor],
+      ['دورة التوزيع', reportDistribution === 'all' ? 'جميع الدورات المطابقة' : reportDistribution],
+      ['عدد النتائج', rows.length],
+      [],
+      ['م','اسم المريض','رقم الملف','الجنس','حالة المعاينة','حالة الاستلام']
+    ];
+
+    rows.forEach((p,i) => {
+      let r = data.monthRecords[key(p)];
+      out.push([
+        i+1, p.name, p.id, p.gender || '',
+        r?.seen ? 'تمت المعاينة' : 'لم تتم المعاينة',
+        data.receivedIds.has(key(p)) ? 'تم الاستلام' : 'لم يستلم'
+      ]);
+    });
+
+    let blob = makeXlsx(out, 'تقرير سند');
+    let name = 'تقرير-سند-' + reportType + '-' + selectedMonth + '.xlsx';
+
+    if (!download(name, blob, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')) {
+      throw new Error('تعذر بدء تنزيل التقرير');
+    }
+  } catch(error) {
+    console.error(error);
+    alert('تعذر تصدير التقرير: ' + error.message);
+  }
+}
+function exportInactiveCSV(){
+  try {
+    let rows = [
+      ['رقم الملف','اسم المريض','الجنس','سبب التعطيل','تفاصيل السبب','تاريخ التعطيل'],
+      ...patients.filter(p => p.active === false).map(p => [
+        p.id, p.name, p.gender || '',
+        p.inactiveReason || '', p.inactiveDetails || '', p.inactiveAt || ''
+      ])
+    ];
+
+    let blob = makeXlsx(rows, 'المرضى غير النشطين');
+
+    if (!download('المرضى-غير-النشطين.xlsx', blob,
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')) {
+      throw new Error('تعذر بدء تنزيل الملف');
+    }
+  } catch(error) {
+    console.error(error);
+    alert('تعذر تصدير غير النشطين: ' + error.message);
+  }
+}
+  function settings(){return `<div class="panel"><h3>أمان مسؤول النظام</h3><p class="muted">يُطلب رمز PIN عند تعطيل مريض أو إعادة تفعيله. احفظ الرمز في مكان آمن.</p><button onclick="changeAdminPin()">تغيير رمز PIN</button></div><div class="panel"><h3>تحديث كشف المرضى</h3><p>ارفع ملف Excel بصيغة XLSX أو CSV (حتى لو كانت العناوين بعد عدة صفوف). تتم مقارنة المرضى حسب رقم الهوية. لن تُحذف سجلات الاستلام السابقة.</p><input type="file" id="excel" accept=".xlsx,.csv" onchange="importFile(this.files[0])"><div id="preview"></div></div><div class="panel"><h3>النسخ الاحتياطي</h3><p class="notice">احفظ نسخة احتياطية بعد كل يوم توزيع. تحتوي النسخة على بيانات شخصية، فاحتفظ بها في مكان آمن ولا تشاركها عبر روابط عامة.</p><div class="actions"><button onclick="backup()">تنزيل نسخة احتياطية JSON</button><button class="secondary" onclick="document.getElementById('restore').click()">استعادة نسخة</button><input id="restore" class="hidden" type="file" accept=".json" onchange="restoreFile(this.files[0])"></div></div><div class="panel"><h3>إعادة ضبط بيانات التجربة</h3><p class="notice">يمسح هذا الإجراء جميع سجلات المعاينة والاستلام في جميع الأشهر، مع الاحتفاظ بكشف المرضى الحالي وأسمائهم وأرقامهم. لا يمكن التراجع إلا باستعادة نسخة احتياطية سابقة.</p><button class="danger" onclick="resetTrialRecords()">مسح جميع المعاينات والتسليمات التجريبية</button></div>`}
 async function resetTrialRecords(){
  if(!confirm('تحذير: سيتم حذف جميع سجلات المعاينة والاستلام لكل الأشهر نهائياً. سيبقى كشف المرضى كما هو. هل تريد المتابعة؟'))return;
  const confirmation=prompt('للتأكيد اكتب كلمة: مسح');
