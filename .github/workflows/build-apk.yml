@@ -1,0 +1,97 @@
+
+name: Build Sanad Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install image tools
+        run: pip install Pillow
+
+      - name: Generate Sanad launcher icons from HTML logo
+        run: |
+          python - <<'PY'
+          import re
+          import base64
+          from io import BytesIO
+          from pathlib import Path
+          from PIL import Image, ImageOps
+
+          html_path = Path("app/src/main/assets/index.html")
+          html = html_path.read_text(encoding="utf-8")
+
+          match = re.search(
+              r'<img\b(?=[^>]*\bclass=["\'][^"\']*\bbrand-logo\b[^"\']*["\'])[^>]*>',
+              html,
+              re.IGNORECASE | re.DOTALL
+          )
+
+          if not match:
+              raise SystemExit("لم يتم العثور على صورة الشعار brand-logo داخل index.html")
+
+          src = re.search(
+              r'\bsrc=["\']data:image/[^;]+;base64,([^"\']+)["\']',
+              match.group(0),
+              re.IGNORECASE
+          )
+
+          if not src:
+              raise SystemExit("الشعار ليس صورة Base64 مضمنة داخل HTML")
+
+          image_data = base64.b64decode(src.group(1))
+          logo = Image.open(BytesIO(image_data)).convert("RGBA")
+
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+
+          for folder, size in sizes.items():
+              output_dir = Path("app/src/main/res") / folder
+              output_dir.mkdir(parents=True, exist_ok=True)
+
+              canvas = Image.new("RGBA", (size, size), "white")
+              fitted = ImageOps.contain(logo, (int(size * 0.82), int(size * 0.82)))
+              x = (size - fitted.width) // 2
+              y = (size - fitted.height) // 2
+              canvas.alpha_composite(fitted, (x, y))
+
+              canvas.convert("RGB").save(output_dir / "ic_launcher.png")
+              canvas.convert("RGB").save(output_dir / "ic_launcher_round.png")
+
+          print("تم إنشاء أيقونات سند بنجاح.")
+          PY
+
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sanad-Android-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
