@@ -230,35 +230,27 @@ function openDistribution(id){let d=distributions.find(x=>x.id===id);if(!d)retur
 async function setDistAmount(id,i,v){let d=distributions.find(x=>x.id===id),n=Number(v);if(!d||!Number.isFinite(n)||n<0)return alert('قيمة غير صحيحة');d.items[i].amount=n;d.items[i].exception=n!==Number(d.baseAmount);await save();openDistribution(id)}
 async function setDistReceived(id,i,flag){let d=distributions.find(x=>x.id===id),it=d?.items[i];if(!it)return;if(flag&&!confirm('تأكيد تسجيل استلام المريض؟')){render();return}it.received=flag;it.receivedAt=flag?stamp():'';await save();openDistribution(id)}
 function exportDistribution(id) {
-  alert('تم الضغط على زر تصدير كشف الدورة');
-let d = distributions.find(x => String(x.id) === String(id));    if (!d) return;
-
-    let rows = [
-        ['رقم الملف','اسم المريض','الجهة المتبرعة','الشهر','نوع التوزيع','القيمة الأساسية','القيمة المصروفة','استثناء','حالة الاستلام','تاريخ الاستلام'],
-        ...d.items.map(it => {
-            let p = patients.find(x => key(x) === it.patientId);
-            return [
-                it.patientId,
-                p?.name || '',
-                d.donor,
-                d.month,
-                d.type,
-                Number(d.baseAmount || 0),
-                Number(it.amount || 0),
-                it.exception ? 'نعم' : 'لا',
-                it.received ? 'تم الاستلام' : 'لم يستلم',
-                it.receivedAt || ''
-            ];
-        })
+  try {
+    const d = distributions.find(x => String(x.id) === String(id));
+    if (!d) return alert('لم يتم العثور على دورة التوزيع المطلوبة.');
+    const items = Array.isArray(d.items) ? d.items : [];
+    const rows = [
+      ['رقم الملف','اسم المريض','الجهة المتبرعة','الشهر','نوع التوزيع','القيمة الأساسية','القيمة المصروفة','استثناء','حالة الاستلام','تاريخ الاستلام'],
+      ...items.map(it => {
+        const p = patients.find(x => key(x) === it.patientId);
+        return [it.patientId ?? '', p?.name || '', d.donor || '', d.month || '', d.type || '',
+          Number(d.baseAmount || 0), Number(it.amount || 0), it.exception ? 'نعم' : 'لا',
+          it.received ? 'تم الاستلام' : 'لم يستلم', it.receivedAt || ''];
+      })
     ];
-
-    let blob = makeXlsx(rows, 'كشف التوزيع');
-
-    download(
-        'كشف-توزيع-' + d.month + '-' + id + '.xlsx',
-        blob,
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    );
+    const blob = makeXlsx(rows, 'كشف التوزيع');
+    if (!(blob instanceof Blob) || blob.size === 0) throw new Error('لم يتم إنشاء ملف Excel صالح.');
+    download('كشف-توزيع-' + (d.month || 'بدون-شهر') + '-' + id + '.xlsx', blob,
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  } catch (error) {
+    console.error('Sanad exportDistribution error:', error);
+    alert('تعذر تصدير كشف الدورة: ' + (error?.message || error));
+  }
 }
   function reportRows(){return entries().map(([id,r])=>{let p=patients.find(p=>key(p)===id);return {id,name:p?.name||'غير موجود بالكشف الحالي',gender:p?.gender||'',section:r.section,session:r.session,seen:!!r.seen,paid:!!r.paid,seenAt:r.seenAt,visitDate:r.visitDate||'',status:r.paid?'تم الاستلام':'تمت المعاينة ولم يستلم',paidAt:r.paidAt||'',amount:r.paid?r.amount:''}})}
 function reportDistributionList(){return distributions.filter(d=>d.month===selectedMonth&&(reportDonor==='all'||d.donor===reportDonor)&&(reportDistribution==='all'||d.id===reportDistribution))}
@@ -317,45 +309,41 @@ function reports(){
 function csvCell(v){let s=String(v??'');if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 
 function download(name, content, type) {
-    try {
-        if (window.SanadAndroid && typeof window.SanadAndroid.saveFile === 'function') {
-            let blob = content instanceof Blob
-                ? content
-                : new Blob([content], { type: type || 'application/octet-stream' });
-
-            let reader = new FileReader();
-
-            reader.onloadend = function () {
-                if (reader.error) {
-                    alert('تعذر تجهيز الملف للحفظ');
-                    return;
-                }
-
-                window.SanadAndroid.saveFile(name, reader.result);
-            };
-
-            reader.readAsDataURL(blob);
-            return;
+  let blob;
+  try {
+    blob = content instanceof Blob ? content : new Blob([content], { type: type || 'application/octet-stream' });
+    if (!blob.size) throw new Error('الملف الناتج فارغ.');
+    if (window.SanadAndroid && typeof window.SanadAndroid.saveFile === 'function') {
+      const reader = new FileReader();
+      reader.onerror = () => alert('تعذر قراءة ملف Excel قبل حفظه.');
+      reader.onload = () => {
+        try { window.SanadAndroid.saveFile(name, reader.result); }
+        catch (error) {
+          console.error('SanadAndroid.saveFile error:', error);
+          downloadInBrowser(name, blob);
         }
-
-        let blob = content instanceof Blob
-            ? content
-            : new Blob([content], { type: type || 'application/octet-stream' });
-
-        let url = URL.createObjectURL(blob);
-        let a = document.createElement('a');
-        a.href = url;
-        a.download = name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-
-        setTimeout(() => URL.revokeObjectURL(url), 2000);
-    } catch (error) {
-        alert('تعذر تنزيل الملف: ' + error.message);
+      };
+      reader.readAsDataURL(blob);
+      return true;
     }
+    downloadInBrowser(name, blob);
+    return true;
+  } catch (error) {
+    console.error('Sanad download error:', error);
+    alert('تعذر تنزيل الملف: ' + (error?.message || error));
+    return false;
+  }
 }
-
+function downloadInBrowser(name, blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
+}
   function xmlEscape(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;')}
 function makeXlsx(rows,sheetName='تقرير سند'){
  const enc=new TextEncoder(),col=n=>{let s='';while(n){let r=(n-1)%26;s=String.fromCharCode(65+r)+s;n=Math.floor((n-1)/26)}return s};
