@@ -2,6 +2,7 @@ package org.sanad.kidneycare
 
 import android.app.Activity
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -82,7 +83,7 @@ class MainActivity : Activity() {
         fun printPage() {
             runOnUiThread {
                 try {
-                    val printManager = getSystemService(PRINT_SERVICE) as PrintManager
+                    val printManager = getSystemService(Context.PRINT_SERVICE) as PrintManager
                     val adapter = webView.createPrintDocumentAdapter("Sanad-Report")
                     printManager.print(
                         "Sanad - تقرير",
