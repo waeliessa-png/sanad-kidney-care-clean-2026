@@ -13,6 +13,8 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.widget.Toast
 import android.util.Base64
 import java.io.File
@@ -76,6 +78,27 @@ class MainActivity : Activity() {
     }
 
     private inner class DownloadBridge {
+        @JavascriptInterface
+        fun printPage() {
+            runOnUiThread {
+                try {
+                    val printManager = getSystemService(PRINT_SERVICE) as PrintManager
+                    val adapter = webView.createPrintDocumentAdapter("Sanad-Report")
+                    printManager.print(
+                        "Sanad - تقرير",
+                        adapter,
+                        PrintAttributes.Builder().build()
+                    )
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "تعذر فتح خدمة الطباعة: ${e.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+
         @JavascriptInterface
         fun saveFile(fileName: String, dataUrl: String) {
             try {
