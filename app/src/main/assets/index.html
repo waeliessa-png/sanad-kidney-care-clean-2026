@@ -513,10 +513,11 @@ async function importFile(f){
   for(const incoming of imported){const found=old.get(incoming.id);if(!found)continue;
    for(const field of simple){const nv=incoming.patient[field];if(nv!==''&&String(found[field]??'')!==String(nv))updates.push({id:incoming.id,name:incoming.patient.name,field,oldText:String(found[field]??''),newText:String(nv),value:nv,approved:false})}
    for(const [type,flag] of [['bank','bankYes'],['palpay','palYes'],['jawwal','jawYes']]){
-    if(incoming.values[flag]!==true)continue;
-    const im=incoming.patient.paymentMethods.find(m=>m.type===type),oldMethod=methodData(found,type);
+    const flagValue=incoming.values[flag];if(flagValue===null)continue;
+    const exists=(found.paymentMethods||[]).some(m=>m.type===type),im=incoming.patient.paymentMethods.find(m=>m.type===type),oldMethod=methodData(found,type);
+    if(flagValue!==exists)updates.push({id:incoming.id,name:incoming.patient.name,field:'method.'+type+'.enabled',oldText:exists?'نعم':'لا',newText:flagValue?'نعم':'لا',value:flagValue,approved:false});
+    if(flagValue!==true)continue;
     const props=type==='bank'?['bankName','owner','account','relation']:['owner','phone'];
-    if(!(found.paymentMethods||[]).some(m=>m.type===type))updates.push({id:incoming.id,name:incoming.patient.name,field:'method.'+type+'.enabled',oldText:'لا',newText:'نعم',value:true,approved:false});
     for(const prop of props){const nv=im[prop];if(nv!==''&&String(oldMethod[prop]??'')!==String(nv))updates.push({id:incoming.id,name:incoming.patient.name,field:'method.'+type+'.'+prop,oldText:String(oldMethod[prop]??''),newText:String(nv),value:nv,approved:false})}
    }
   }
