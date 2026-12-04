@@ -496,19 +496,26 @@ async function importFile(f){
   let heads=rows[headIndex].map(norm),col={};Object.keys(aliases).forEach(k=>col[k]=index(heads,aliases[k]));
   if(col.gender<0)throw Error('لم أجد عمود الجنس. يلزم تحديد الجنس لفلترة المعاينة');
   const cell=(r,k)=>col[k]<0?'':String(r[col[k]]??'').trim();
-  let seen=new Set(),duplicates=0,missingGender=0,imported=[];
-  for(const r of rows.slice(headIndex+1)){
-   const id=cell(r,'id'),name=cell(r,'name');if(!id||!name)continue;
+  let seen=new Set(),duplicates=0,missingGender=0,imported=[],invalidRows=[];
+  const dataRows=rows.slice(headIndex+1);
+  for(let ri=0;ri<dataRows.length;ri++){const r=dataRows[ri];
+   let id=cleanNumericField(cell(r,'id')),name=cell(r,'name');if(!id&&!name)continue;
+   const rowNumber=headIndex+ri+2;
+   if(!id||!name){invalidRows.push('الصف '+rowNumber+': الاسم ورقم الهوية مطلوبان');continue}
+   const phone=cleanNumericField(cell(r,'phone')),phone2=cleanNumericField(cell(r,'phone2')),palPhone=cleanNumericField(cell(r,'palPhone')),jawPhone=cleanNumericField(cell(r,'jawPhone'));
+   const rowErrors=[exactDigitsError(id,9,'رقم الهوية',true),exactDigitsError(phone,10,'رقم الجوال'),exactDigitsError(phone2,10,'رقم الجوال الإضافي'),exactDigitsError(palPhone,10,'رقم محفظة PalPay'),exactDigitsError(jawPhone,10,'رقم محفظة Jawwal Pay')].filter(Boolean);
+   rowErrors.forEach(msg=>invalidRows.push('الصف '+rowNumber+': '+msg));
    if(seen.has(id)){duplicates++;continue}seen.add(id);
    const gender=cell(r,'gender');if(!sex(gender))missingGender++;
-   let p={id,name,gender,phone:cell(r,'phone'),phone2:cell(r,'phone2'),age:cell(r,'age'),address:cell(r,'address'),paymentMethods:[],active:true};
+   let p={id,name,gender,phone,phone2,age:cell(r,'age'),address:cell(r,'address'),paymentMethods:[],active:true};
    const by=importYes(cell(r,'bankYes')),py=importYes(cell(r,'palYes')),jy=importYes(cell(r,'jawYes'));
    if(by===true)p.paymentMethods.push({type:'bank',bankName:cell(r,'bankName')||'بنك فلسطين',account:cell(r,'bankAccount'),owner:cell(r,'bankOwner'),relation:cell(r,'bankRelation')});
-   if(py===true)p.paymentMethods.push({type:'palpay',owner:cell(r,'palOwner'),phone:cell(r,'palPhone')});
-   if(jy===true)p.paymentMethods.push({type:'jawwal',owner:cell(r,'jawOwner'),phone:cell(r,'jawPhone')});
+   if(py===true)p.paymentMethods.push({type:'palpay',owner:cell(r,'palOwner'),phone:palPhone});
+   if(jy===true)p.paymentMethods.push({type:'jawwal',owner:cell(r,'jawOwner'),phone:jawPhone});
    p.primaryMethod='';p.noWallet=by===false&&py===false&&jy===false;
    imported.push({id,patient:p,values:{name,gender,phone:p.phone,phone2:p.phone2,age:p.age,address:p.address,paymentMethods:p.paymentMethods,bankYes:by,palYes:py,jawYes:jy}});
   }
+  if(invalidRows.length)throw Error('لم يتم اعتماد الملف لوجود بيانات غير مطابقة:\n'+invalidRows.slice(0,20).join('\n')+(invalidRows.length>20?'\nوهناك '+(invalidRows.length-20)+' أخطاء أخرى.':''));
   if(!imported.length)throw Error('لم يتم العثور على مرضى في الملف');
   if(missingGender)throw Error('يوجد '+missingGender+' مريض دون جنس معروف. يرجى تصحيح عمود الجنس قبل الاعتماد');
   let old=new Map(patients.map(p=>[key(p),p])),fresh=imported.filter(x=>!old.has(x.id)).map(x=>x.patient),updates=[];
