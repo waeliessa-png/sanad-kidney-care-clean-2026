@@ -437,8 +437,8 @@ async function importBulkNeedsFile(file){
    const fileType=ti>=0?String(r[ti]??'').trim():'',typeName=fileType||aidTypes.find(t=>t.id===defaultType)?.name||'',t=fileType?(aidTypes.find(a=>norm(a.name)===norm(fileType))||aidTypes.find(a=>a.id===fileType)||null):aidTypes.find(a=>a.id===defaultType)||null;
    const date=importedDateValue(di>=0?r[di]:'')||defaultDate,patient=needPatient(pid),typeError=!t,dupKey=pid+'|'+(t?.id||norm(typeName)),duplicate=seen.has(dupKey);seen.add(dupKey);
    const activeDuplicate=!!(patient&&t&&needs.some(n=>String(n.patientId)===String(pid)&&String(n.typeId)===String(t.id)&&activeNeedStatus(n.status)));
-   const previous=patient&&t?needPreviousReceipts(pid,t.id):[],blocked=!!(t?.repeatPolicy==='one_time'&&previous.length>0);
-   const result=duplicate?'مكرر داخل الملف':!patient?'المريض غير موجود — يلزم الربط اليدوي':typeError?'نوع الاحتياج غير معروف':activeDuplicate?'لدى المريض طلب قائم من النوع نفسه':blocked?'سبق للمريض استلام هذا النوع المصنف لمرة واحدة':previous.length?'سبق للمريض استلام النوع — راجع سجل الاستفادة':'جاهز للمراجعة';
+   const previous=patient&&t?needPreviousReceipts(pid,t.id):[],blocked=false;
+   const result=duplicate?'مكرر داخل الملف':!patient?'المريض غير موجود — يلزم الربط اليدوي':typeError?'نوع الاحتياج غير معروف':activeDuplicate?'لدى المريض طلب قائم من النوع نفسه':previous.length?'سبق للمريض استلام النوع — راجع سجل الاستفادة':'جاهز للمراجعة';
    out.push({rowNumber:hidx+j+2,patientId:pid,fileName:ni>=0?String(r[ni]??'').trim():'',patientName:patient?.name||'',linkedPatientId:'',typeId:t?.id||'',typeName:t?.name||typeName,unit:aidTypeUnit(t),date,priority,quantity:1,patient:!!patient,typeError,duplicate,activeDuplicate,blocked,include:!!patient&&!typeError&&!duplicate&&!activeDuplicate,blocked:false,result});
   });
   bulkNeedsPreview=out;bulkNeedsFileName=file.name;renderBulkNeedsPreview();
