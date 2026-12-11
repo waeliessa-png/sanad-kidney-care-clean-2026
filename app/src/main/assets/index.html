@@ -490,6 +490,148 @@ function exportNeedsReport(kind){
  download(names[k]+'.xlsx',makeXlsx(needsReportRows(k),'تقرير الاحتياجات'),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
+function activeAidDonors(){return aidDonors.filter(x=>x.active!==false)}
+function nextAidBatchId(){
+ const max=aidBatches.reduce((m,b)=>{const n=Number(String(b.id||'').replace(/^SND-D-/,'').replace(/^0+/,''))||0;return Math.max(m,n)},0);
+ return 'SND-D-'+String(max+1).padStart(4,'0');
+}
+function aidBatchesView(){
+ const activeTypes=aidTypes.filter(t=>t.active!==false),donors=activeAidDonors();
+ let html='<div class="panel"><h3>إنشاء دفعة مساعدات جديدة</h3><p class="muted">كل دفعة مخصصة لنوع مساعدة واحد وجهة مانحة واحدة.</p>';
+ html+='<form onsubmit="createAidBatch(event)"><div class="form-grid"><div><label>نوع المساعدة</label><select id="batch_type" required><option value="">اختر النوع</option>'+activeTypes.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+' — '+esc(t.unit)+'</option>').join('')+'</select></div><div><label>الجهة المانحة</label><select id="batch_donor" required><option value="">اختر الجهة</option>'+donors.map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+'</option>').join('')+'</select><button type="button" class="secondary" onclick="createAidDonor()">إضافة جهة مانحة</button></div><div><label>تاريخ الدفعة</label><input id="batch_date" type="date" required value="'+localDate()+'"></div><div><label>الكمية الإجمالية (اختياري)</label><input id="batch_total" type="number" min="0.01" step="0.01" placeholder="اتركه فارغاً إذا كانت غير معروفة"></div></div><label>ملاحظات</label><input id="batch_notes" placeholder="ملاحظات اختيارية"><button type="submit">إنشاء الدفعة</button></form></div>';
+ html+='<div class="panel"><div class="line"><h3>الجهات المانحة</h3><span class="tag">'+donors.length+' جهة نشطة</span></div>'+aidDonors.map(d=>'<div class="line patient"><span>'+esc(d.name)+'</span><button class="secondary" onclick="toggleAidDonor(&quot;'+esc(d.id)+'&quot;)">'+(d.active===false?'إعادة تفعيل':'إيقاف')+'</button></div>').join('')+'</div>';
+ html+='<div class="panel"><h3>دفعات المساعدات المسجلة</h3>'+aidBatches.slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(aidBatchCard).join('')+'</div>';
+ html+='<div class="panel"><h3>ملخص الدفعات</h3><div class="grid"><div class="stat"><b>'+aidBatches.filter(b=>b.status==='open').length+'</b>دفعات مفتوحة</div><div class="stat"><b>'+aidBatches.filter(b=>b.status==='closed').length+'</b>دفعات مغلقة</div><div class="stat"><b>'+aidBatches.filter(b=>b.status==='canceled').length+'</b>دفعات ملغاة</div><div class="stat"><b>'+aidBatches.reduce((n,b)=>n+(b.items||[]).filter(i=>i.delivered).length,0)+'</b>عمليات تسليم فعلية</div></div><button onclick="exportAidBatchesSummary()">تصدير التقرير الإجمالي Excel</button></div>';
+ return html;
+}
+async function createAidDonor(){
+ const name=prompt('اسم الجهة المانحة:');if(!name?.trim())return;
+ if(aidDonors.some(d=>norm(d.name)===norm(name)))return alert('الجهة المانحة مسجلة مسبقاً.');
+ aidDonors.push({id:'ADN-'+Date.now(),name:name.trim(),active:true,createdAt:stamp()});await save();
+}
+async function toggleAidDonor(id){const d=aidDonors.find(x=>x.id===id);if(!d)return;d.active=d.active===false;await save()}
+async function createAidBatch(e){
+ e.preventDefault();const type=needTypeById(document.getElementById('batch_type').value),donor=aidDonors.find(x=>x.id===document.getElementById('batch_donor').value),date=document.getElementById('batch_date').value,raw=document.getElementById('batch_total').value.trim(),total=raw===''?null:Number(raw);
+ if(!type||!donor||!date)return alert('أكمل نوع المساعدة والجهة المانحة والتاريخ.');
+ if(raw!==''&&(!Number.isFinite(total)||total<=0))return alert('الكمية الإجمالية يجب أن تكون أكبر من صفر أو تترك فارغة.');
+ const b={id:nextAidBatchId(),aidTypeId:type.id,aidTypeName:type.name,unit:type.unit,currency:type.currency||'',date,totalQuantity:total,donorId:donor.id,donorName:donor.name,notes:document.getElementById('batch_notes').value.trim(),status:'open',createdAt:new Date().toISOString(),items:[],history:[{action:'إنشاء الدفعة',at:stamp(),by:'مدير التطبيق'}]};
+ aidBatches.push(b);await save();alert('تم إنشاء الدفعة '+b.id+'. أضف المستفيدين من تفاصيل الدفعة.');
+}
+function aidBatchTotals(b){
+ const items=b.items||[],delivered=items.filter(i=>i.delivered),deliveredQty=delivered.reduce((s,i)=>s+Number(i.quantity||1),0);
+ return {total:items.length,delivered:delivered.length,pending:items.filter(i=>i.status!=='excluded'&&!i.delivered).length,excluded:items.filter(i=>i.status==='excluded').length,deliveredQty,remaining:b.totalQuantity===null?null:Math.max(0,Number(b.totalQuantity)-deliveredQty)};
+}
+function aidBatchCard(b){
+ const t=aidBatchTotals(b);
+ return '<div class="patient"><div class="line"><strong>'+esc(b.id)+' — '+esc(b.aidTypeName)+'</strong><span class="tag">'+(b.status==='open'?'مفتوحة':b.status==='closed'?'مغلقة':'ملغاة')+'</span></div><div class="muted">التاريخ: '+esc(b.date)+' | الجهة: '+esc(b.donorName)+' | الإجمالي: '+(b.totalQuantity===null?'غير محدد':esc(b.totalQuantity)+' '+esc(b.unit))+'</div><div class="muted">المستفيدون: '+t.total+' | تم التسليم: '+t.delivered+' | لم يتم: '+t.pending+' | مستبعدون: '+t.excluded+' | الكمية الموزعة: '+t.deliveredQty+' '+esc(b.unit)+(t.remaining===null?'':' | غير موزع: '+t.remaining+' '+esc(b.unit))+'</div><div class="actions"><button onclick="openAidBatch(&quot;'+esc(b.id)+'&quot;)">إدارة الدفعة</button><button class="secondary" onclick="exportAidBatch(&quot;'+esc(b.id)+'&quot;)">تقرير الدفعة Excel</button></div><div id="aid_batch_detail_'+esc(b.id)+'"></div></div>';
+}
+function openAidBatch(id){
+ const b=aidBatches.find(x=>x.id===id),el=document.getElementById('aid_batch_detail_'+id);if(!b||!el)return;
+ const t=aidBatchTotals(b);
+ let html='<div class="method-box"><h4>تفاصيل الدفعة '+esc(b.id)+'</h4><div class="muted">'+esc(b.aidTypeName)+' | '+esc(b.donorName)+' | '+esc(b.date)+'</div>';
+ if(b.status==='open'){
+ html+='<h4>إضافة مستفيدين يدوياً</h4><div class="form-grid"><div><label>المريض</label><select id="batch_patient_'+esc(id)+'"><option value="">اختر المريض</option>'+patients.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ar')).map(p=>'<option value="'+esc(key(p))+'">'+esc(p.name)+' — '+esc(key(p))+'</option>').join('')+'</select></div><div><label>الكمية المخصصة</label><input id="batch_qty_'+esc(id)+'" type="number" min="0.01" step="0.01" value="1"></div></div><button onclick="addAidBatchRecipient(&quot;'+esc(id)+'&quot;)">إضافة المريض</button><h4>استيراد كشف Excel / CSV</h4><input type="file" accept=".xlsx,.csv" onchange="importAidBatchRecipients(&quot;'+esc(id)+'&quot;,this.files[0])">';
+ }
+ if(b.importPreview?.length){
+ html+='<div class="notice"><strong>مراجعة الاستيراد</strong>'+b.importPreview.map(x=>'<div>'+esc(x.name||'بدون اسم')+' — '+esc(x.patientId||'بدون هوية')+' — '+esc(x.result)+'</div>').join('')+'<button onclick="confirmAidBatchImport(&quot;'+esc(id)+'&quot;)">اعتماد المرضى المطابقين غير المكررين</button></div>';
+ }
+ html+='<h4>كشف المستفيدين</h4><div class="scroll"><table><thead><tr><th>المريض</th><th>الكمية</th><th>الحالة</th><th>التسليم / الإجراء</th></tr></thead><tbody>';
+ html+=(b.items||[]).map((it,i)=>{const p=needPatient(it.patientId),status=it.delivered?'تم التسليم':it.status==='excluded'?'مستبعد من الدفعة':'لم يتم التسليم';let action=it.delivered?'<span class="muted">'+esc(it.deliveredAt||'')+' — '+esc(it.receiverName||'')+'</span>':it.status==='excluded'?'<button class="secondary" onclick="reinstateAidRecipient(&quot;'+esc(id)+'&quot;,'+i+')">إعادة إدراج</button>':'<button onclick="recordAidDelivery(&quot;'+esc(id)+'&quot;,'+i+')">تسجيل التسليم</button><button class="secondary" onclick="excludeAidRecipient(&quot;'+esc(id)+'&quot;,'+i+')">استبعاد</button>';return '<tr><td>'+esc(p?.name||it.patientId)+'<div class="muted">'+esc(it.patientId)+'</div></td><td>'+esc(it.quantity)+' '+esc(b.unit)+'</td><td>'+status+'</td><td>'+action+'</td></tr>'}).join('');
+ html+='</tbody></table></div><div class="actions">';
+ if(b.status==='open')html+='<button onclick="closeAidBatch(&quot;'+esc(id)+'&quot;)">إغلاق الدفعة</button><button class="warn" onclick="cancelAidBatch(&quot;'+esc(id)+'&quot;)">إلغاء الدفعة</button>';
+ if(b.status==='closed')html+='<button onclick="reopenAidBatch(&quot;'+esc(id)+'&quot;)">إعادة فتح الدفعة</button>';
+ html+='<button class="secondary" onclick="exportAidBatch(&quot;'+esc(id)+'&quot;)">تصدير تقرير الدفعة</button></div>';
+ if(b.status==='closed'&&t.remaining!==null)html+='<div class="notice">الكمية غير الموزعة: '+t.remaining+' '+esc(b.unit)+' — أعيدت إلى عهدة المؤسسة.</div>';
+ if(b.status==='canceled')html+='<div class="notice">هذه الدفعة ملغاة، ولا تدخل في إحصائيات التوزيع.</div>';
+ html+='</div>';el.innerHTML=html;
+}
+async function addAidBatchRecipient(id){
+ const b=aidBatches.find(x=>x.id===id);if(!b||b.status!=='open')return;
+ const pid=document.getElementById('batch_patient_'+id)?.value,raw=document.getElementById('batch_qty_'+id)?.value||'1',qty=Number(raw);
+ if(!needPatient(pid))return alert('اختر مريضاً مسجلاً.');if(!Number.isFinite(qty)||qty<=0)return alert('أدخل كمية صحيحة.');
+ if((b.items||[]).some(i=>String(i.patientId)===String(pid)))return alert('هذا المريض موجود بالفعل في الدفعة. إذا كان مستبعداً فاستخدم إعادة الإدراج.');
+ b.items.push({patientId:String(pid),quantity:qty,status:'pending',delivered:false,addedAt:stamp(),history:[{action:'إضافة للدفعة',at:stamp(),by:'مدير التطبيق'}]});await save();openAidBatch(id);
+}
+async function importAidBatchRecipients(id,file){
+ if(!file)return;const b=aidBatches.find(x=>x.id===id);if(!b||b.status!=='open')return;
+ try{
+  const rows=file.name.toLowerCase().endsWith('.csv')?csvParse((await file.text()).replace(/^\ufeff/,'')):await readXlsx(file);
+  const hidx=rows.findIndex(r=>r.some(c=>['رقم الهوية','الهوية','رقم الملف','id','patient id'].includes(norm(c))));
+  if(hidx<0)throw Error('لم أجد عمود رقم الهوية في الملف.');
+  const heads=rows[hidx].map(norm),ci=heads.findIndex(x=>['رقم الهوية','الهوية','رقم الملف','id','patient id'].includes(x)),ni=heads.findIndex(x=>['الاسم','اسم المريض','name','patient name'].includes(x));
+  const seen=new Set(),preview=[];
+  rows.slice(hidx+1).forEach(r=>{const pid=String(r[ci]??'').trim(),name=ni>=0?String(r[ni]??'').trim():'';if(!pid)return;let result='جاهز للمراجعة';if(seen.has(pid))result='مكرر داخل الملف';else if((b.items||[]).some(i=>String(i.patientId)===pid))result='موجود مسبقاً في الدفعة';else if(!needPatient(pid))result='غير موجود في قاعدة بيانات سند — يلزم التحقق اليدوي';else result='مطابق';seen.add(pid);preview.push({patientId:pid,name,result,matched:!!needPatient(pid)&&result==='مطابق'})});
+  b.importPreview=preview;await save();openAidBatch(id);
+ }catch(e){alert('تعذر قراءة كشف المستفيدين: '+e.message)}
+}
+async function confirmAidBatchImport(id){
+ const b=aidBatches.find(x=>x.id===id);if(!b||b.status!=='open'||!b.importPreview)return;
+ const ready=b.importPreview.filter(x=>x.matched);
+ if(!ready.length)return alert('لا توجد صفوف مطابقة قابلة للإضافة.');
+ if(!confirm('إضافة '+ready.length+' مريضاً مطابقاً إلى الدفعة؟ الصفوف غير المطابقة والمكررة ستبقى خارج الدفعة.'))return;
+ ready.forEach(x=>b.items.push({patientId:x.patientId,quantity:1,status:'pending',delivered:false,addedAt:stamp(),history:[{action:'إضافة من ملف Excel',at:stamp(),by:'مدير التطبيق'}]}));
+ b.importPreview=null;await save();openAidBatch(id);alert('تمت إضافة المرضى المطابقين.');
+}
+async function recordAidDelivery(id,index){
+ const b=aidBatches.find(x=>x.id===id),it=b?.items?.[index];if(!b||b.status!=='open'||!it||it.delivered||it.status==='excluded')return;
+ const t=aidBatchTotals(b),qty=Number(it.quantity||1);
+ if(b.totalQuantity!==null&&t.deliveredQty+qty>Number(b.totalQuantity))return alert('لا يمكن تسجيل التسليم؛ الكمية ستتجاوز إجمالي الدفعة.');
+ const p=needPatient(it.patientId);if(!p)return alert('سجل المريض غير موجود.');
+ const date=prompt('تاريخ التسليم الفعلي (YYYY-MM-DD):',localDate());if(!date)return;
+ const who=prompt('من استلم؟ اكتب 1 للمريض نفسه أو 2 لشخص ينوب عنه:','1');if(who!=='1'&&who!=='2')return alert('اختيار المستلم غير صحيح.');
+ let receiver={type:'patient',name:p.name,id:p.id||it.patientId,relation:'المريض نفسه'};
+ if(who==='2'){
+  const name=prompt('اسم الشخص الذي استلم نيابة عن المريض:');if(!name?.trim())return alert('اسم المستلم مطلوب.');
+  const nid=prompt('رقم هوية المستلم (9 أرقام):')||'';if(!/^\d{9}$/.test(nid))return alert('رقم هوية المستلم يجب أن يتكون من 9 أرقام.');
+  const relation=prompt('صلة القرابة / العلاقة: ابن، ابنة، زوج، زوجة، أخ، أخت، قريب آخر، شخص مفوض...');if(!relation?.trim())return alert('صلة القرابة أو العلاقة مطلوبة.');
+  receiver={type:'delegate',name:name.trim(),id:nid,relation:relation.trim()};
+ }
+ if(!confirm('تأكيد تسليم '+qty+' '+b.unit+' إلى '+receiver.name+' نيابة عن '+p.name+'؟'))return;
+ it.delivered=true;it.status='delivered';it.deliveredAt=date;it.deliveredBy='مدير التطبيق';it.receiver=receiver;it.receiverName=receiver.name;it.receiverId=receiver.id;it.receiverRelation=receiver.relation;it.history=it.history||[];it.history.push({action:'تسليم فعلي',at:stamp(),by:'مدير التطبيق',receiver,quantity:qty});
+ const req=needs.filter(n=>n.patientId===String(it.patientId)&&n.typeId===String(b.aidTypeId)&&activeNeedStatus(n.status)).sort((a,c)=>String(a.createdAt).localeCompare(String(c.createdAt)))[0];
+ if(req){req.status='fulfilled';req.fulfilledAt=date;req.updatedAt=stamp();req.distributionBatchId=b.id;req.history=req.history||[];req.history.push({status:'fulfilled',at:stamp(),by:'مدير التطبيق',reason:'تلبية تلقائية من الدفعة '+b.id})}
+ b.history=b.history||[];b.history.push({action:'تسجيل تسليم',patientId:it.patientId,at:stamp(),by:'مدير التطبيق'});
+ await save();openAidBatch(id);
+}
+async function excludeAidRecipient(id,index){
+ const b=aidBatches.find(x=>x.id===id),it=b?.items?.[index];if(!b||b.status!=='open'||!it||it.delivered)return;
+ const reason=prompt('سبب استبعاد المريض من الدفعة (إلزامي):');if(!reason?.trim())return alert('سبب الاستبعاد مطلوب.');
+ it.status='excluded';it.excludedAt=stamp();it.exclusionReason=reason.trim();it.history=it.history||[];it.history.push({action:'استبعاد',reason:reason.trim(),at:stamp(),by:'مدير التطبيق'});await save();openAidBatch(id);
+}
+async function reinstateAidRecipient(id,index){
+ const b=aidBatches.find(x=>x.id===id),it=b?.items?.[index];if(!b||b.status!=='open'||!it||it.status!=='excluded')return;
+ const reason=prompt('سبب إعادة الإدراج (إلزامي):');if(!reason?.trim())return alert('سبب إعادة الإدراج مطلوب.');
+ it.status='pending';it.exclusionReason='';it.reinstatedAt=stamp();it.history=it.history||[];it.history.push({action:'إعادة إدراج',reason:reason.trim(),at:stamp(),by:'مدير التطبيق'});await save();openAidBatch(id);
+}
+async function closeAidBatch(id){
+ const b=aidBatches.find(x=>x.id===id);if(!b||b.status!=='open')return;
+ const t=aidBatchTotals(b);if(!confirm('إغلاق الدفعة؟ تم تسليم '+t.delivered+' من '+t.total+' مستفيدين. سيبقى غير المستلمين في سجلات الدفعة.'))return;
+ b.status='closed';b.closedAt=stamp();b.history=b.history||[];b.history.push({action:'إغلاق الدفعة',at:stamp(),by:'مدير التطبيق',remaining:t.remaining});await save();openAidBatch(id);
+}
+async function reopenAidBatch(id){
+ const b=aidBatches.find(x=>x.id===id);if(!b||b.status!=='closed')return;
+ if(!await verifyAdmin())return;const reason=prompt('سبب إعادة فتح الدفعة (إلزامي):');if(!reason?.trim())return alert('سبب إعادة الفتح مطلوب.');
+ b.status='open';b.reopenedAt=stamp();b.history=b.history||[];b.history.push({action:'إعادة فتح الدفعة',reason:reason.trim(),at:stamp(),by:'مدير التطبيق'});await save();openAidBatch(id);
+}
+async function cancelAidBatch(id){
+ const b=aidBatches.find(x=>x.id===id);if(!b||b.status!=='open')return;
+ if((b.items||[]).some(i=>i.delivered))return alert('لا يمكن إلغاء دفعة تم فيها تسجيل تسليم فعلي. استخدم التصحيح الإداري.');
+ const reason=prompt('سبب إلغاء الدفعة (إلزامي):');if(!reason?.trim())return alert('سبب الإلغاء مطلوب.');
+ if(!confirm('تأكيد إلغاء الدفعة '+b.id+'؟'))return;b.status='canceled';b.canceledAt=stamp();b.cancelReason=reason.trim();b.history=b.history||[];b.history.push({action:'إلغاء الدفعة',reason:reason.trim(),at:stamp(),by:'مدير التطبيق'});await save();openAidBatch(id);
+}
+function exportAidBatch(id){
+ const b=aidBatches.find(x=>x.id===id);if(!b)return;
+ const rows=[['رقم الدفعة','نوع المساعدة','الجهة المانحة','تاريخ الدفعة','الكمية الإجمالية','اسم المريض','رقم الهوية','الحالة','الكمية المخصصة','تاريخ التسليم','المستلم الفعلي','هوية المستلم','العلاقة']];
+ (b.items||[]).forEach(it=>{const p=needPatient(it.patientId);rows.push([b.id,b.aidTypeName,b.donorName,b.date,b.totalQuantity??'',p?.name||'',it.patientId,it.delivered?'تم التسليم':it.status==='excluded'?'مستبعد':'لم يتم التسليم',it.quantity,it.deliveredAt||'',it.receiverName||'',it.receiverId||'',it.receiverRelation||''])});
+ download('تقرير-'+b.id+'.xlsx',makeXlsx(rows,'تقرير الدفعة'),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+function exportAidBatchesSummary(){
+ const rows=[['رقم الدفعة','نوع المساعدة','الجهة المانحة','تاريخ الدفعة','الحالة','الكمية الإجمالية','عدد المستفيدين','تم التسليم','لم يتم التسليم','المستبعدون','الكمية الموزعة','الكمية غير الموزعة']];
+ aidBatches.filter(b=>b.status!=='canceled').forEach(b=>{const t=aidBatchTotals(b);rows.push([b.id,b.aidTypeName,b.donorName,b.date,b.status==='closed'?'مغلقة':'مفتوحة',b.totalQuantity??'',t.total,t.delivered,t.pending,t.excluded,t.deliveredQty,t.remaining??''])});
+ download('التقرير-الإجمالي-للدفعات.xlsx',makeXlsx(rows,'إجمالي الدفعات'),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
+
 function patientDataReport(){
  loadPatientReportPrefs();
  const rows=patients.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ar',{sensitivity:'base'}));
