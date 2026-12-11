@@ -28,8 +28,8 @@ function put(k,v){return new Promise((resolve,reject)=>{let t=db.transaction('st
 async function save(){await Promise.all([put('patients',patients),put('cycles',cycles),put('distributions',distributions),put('donors',donors),put('needs',needs),put('needTypes',needTypes),put('aidBatches',aidBatches),put('aidTypes',aidTypes),put('aidDonors',aidDonors)]);render()}
 const current=()=>patients.filter(p=>p.active!==false);const entries=()=>Object.entries(cycle());const rec=id=>cycle()[id];
 function stats(){let e=entries();return {total:current().length,seen:e.filter(([k,v])=>v.seen).length,paid:e.filter(([k,v])=>v.paid).length,pending:e.filter(([k,v])=>v.seen&&!v.paid).length}}
-const tabs=[['home','الرئيسية'],['scan','المعاينة'],['current','كشف المعاينة'],['patients','المرضى'],['distributions','الكفالات والتوزيعات'],['reports','التقارير'],['settings','البيانات والنسخ'],['patientReport','طباعة بيانات المرضى'],['missingPatients','إدارة المرضى غير الواردين']];
-function render(){document.getElementById('nav').innerHTML=tabs.map(([id,t])=>`<button class="${view===id?'active':''}" onclick="go('${id}')">${t}</button>`).join('');let out='<div class="panel"><div class="line"><div><label>شهر التوزيع</label><input type="month" id="month" value="'+esc(selectedMonth)+'" onchange="selectedMonth=this.value;render()"></div><span class="muted">الملف النشط: '+current().length+' مريض</span></div></div>';out+=({home:home,scan:scan,current:currentView,patients:patientsView,distributions:distributionsView,reports:reports,settings:settings,patientReport:patientDataReport,missingPatients:missingPatientsView})[view]();document.getElementById('app').innerHTML=out}
+const tabs=[['home','الرئيسية'],['scan','المعاينة'],['current','كشف المعاينة'],['patients','المرضى'],['distributions','الكفالات والتوزيعات'],['reports','التقارير'],['settings','البيانات والنسخ'],['patientReport','طباعة بيانات المرضى'],['missingPatients','إدارة المرضى غير الواردين'],['needs','احتياجات المرضى']];
+function render(){document.getElementById('nav').innerHTML=tabs.map(([id,t])=>`<button class="${view===id?'active':''}" onclick="go('${id}')">${t}</button>`).join('');let out='<div class="panel"><div class="line"><div><label>شهر التوزيع</label><input type="month" id="month" value="'+esc(selectedMonth)+'" onchange="selectedMonth=this.value;render()"></div><span class="muted">الملف النشط: '+current().length+' مريض</span></div></div>';out+=({home:home,scan:scan,current:currentView,patients:patientsView,distributions:distributionsView,reports:reports,settings:settings,patientReport:patientDataReport,missingPatients:missingPatientsView,needs:needsView})[view]();document.getElementById('app').innerHTML=out}
 function go(v){view=v;query='';render()}
 function home(){let s=stats();return `<div class="grid">${[['المرضى النشطون',s.total],['تمت معاينتهم',s.seen],['استلموا الكفالة',s.paid],['تمت معاينتهم ولم يستلموا',s.pending]].map(([a,b])=>`<div class="stat"><span>${a}</span><b>${b}</b></div>`).join('')}</div><div class="panel"><h3>خطوات العمل</h3><p>١. اختر الشهر والتاريخ والقسم والجلسة. ٢. ابحث فقط بين مرضى القسم وسجل الموجودين فعلياً. ٣. افتح كشف المعاينة لتأكيد تسليم الكفالة في يوم المعاينة نفسه.</p><div class="actions"><button onclick="go('scan')">بدء المعاينة</button><button class="secondary" onclick="go('current')">كشف المعاينة الحالية</button></div></div><div class="notice">لا يُعتبر المريض غائباً لمجرد عدم معاينته. لا يمكن تأكيد الصرف قبل المعاينة، ولا في تاريخ يختلف عنها.</div>`}
 function selectors(){return `<div class="grid"><div><label>تاريخ المعاينة والتسليم</label><input type="date" value="${esc(visitDate)}" onchange="visitDate=this.value;render()"><small class="muted">${esc(weekday(visitDate))} — تاريخ واحد للمعاينة والتسليم</small></div><div><label>القسم الحالي</label><select onchange="section=this.value;query='';render()"><option value="نساء" ${section==='نساء'?'selected':''}>النساء</option><option value="رجال" ${section==='رجال'?'selected':''}>الرجال</option></select></div><div><label>جلسة الغسيل</label><select onchange="session=this.value;render()">${['1','2','3'].map(x=>`<option value="${x}" ${session===x?'selected':''}>الجلسة ${x}</option>`).join('')}</select></div></div>`}
@@ -359,6 +359,110 @@ function togglePatientReportField(id,checked){loadPatientReportPrefs();patientRe
 function setPatientReportFields(all){loadPatientReportPrefs();patientReportVisible=all?patientReportFieldDefs.map(f=>f.id):[];savePatientReportPrefs();render()}
 function movePatientReportField(id,delta){loadPatientReportPrefs();const i=patientReportOrder.indexOf(id),j=i+delta;if(i<0||j<0||j>=patientReportOrder.length)return;[patientReportOrder[i],patientReportOrder[j]]=[patientReportOrder[j],patientReportOrder[i]];savePatientReportPrefs();render()}
 function resetPatientReportPrefs(){patientReportVisible=patientReportFieldDefs.map(f=>f.id);patientReportOrder=patientReportFieldDefs.map(f=>f.id);savePatientReportPrefs();render()}
+
+function needStatusLabel(v){return ({needs:'يحتاج',reviewing:'قيد الدراسة',approved:'معتمد',fulfilled:'تمت التلبية',rejected:'مرفوض',not_needed:'لا يحتاج'})[v]||v||'—'}
+function needPriorityLabel(v){return ({normal:'عادية',urgent:'عاجلة',critical:'عاجلة جداً'})[v]||'عادية'}
+function activeNeedStatus(v){return ['needs','reviewing','approved'].includes(v)}
+function needTypeById(id){return aidTypes.find(x=>x.id===id)}
+function needPatient(id){return patients.find(x=>key(x)===String(id))}
+function needTypeOptions(){return aidTypes.filter(x=>x.active!==false).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' — '+esc(x.unit||'بدون وحدة')+'</option>').join('')}
+function needPreviousReceipts(pid,tid){
+ const a=needs.filter(n=>n.patientId===String(pid)&&n.typeId===String(tid)&&n.status==='fulfilled').map(n=>({date:n.fulfilledAt||n.updatedAt||n.createdAt,source:'طلب احتياج'}));
+ const b=aidBatches.flatMap(d=>(d.items||[]).filter(i=>String(i.patientId)===String(pid)&&i.delivered&&String(d.aidTypeId)===String(tid)).map(i=>({date:i.deliveredAt||'',source:'دفعة '+(d.id||'')})));
+ return [...a,...b].sort((x,y)=>String(y.date).localeCompare(String(x.date)));
+}
+function needsView(){
+ const active=needs.filter(n=>activeNeedStatus(n.status));
+ const count=v=>needs.filter(n=>n.status===v).length;
+ const urgent=active.filter(n=>n.priority==='urgent'||n.priority==='critical').length;
+ const types=aidTypes.filter(x=>x.active!==false);
+ let html='<div class="panel"><div class="line"><div><h3>لوحة احتياجات المرضى</h3><p class="muted">متابعة الطلبات وتحديد الأولويات والاستفادة السابقة.</p></div><button onclick="document.getElementById(&quot;need_form&quot;).scrollIntoView()">تسجيل احتياج</button></div><div class="grid">';
+ [['طلبات جديدة',count('needs')],['قيد الدراسة',count('reviewing')],['معتمدة تنتظر التلبية',count('approved')],['طلبات عاجلة',urgent],['تمت تلبيتها',count('fulfilled')],['مرفوضة',count('rejected')]].forEach(x=>html+='<div class="stat"><b>'+x[1]+'</b>'+x[0]+'</div>');
+ html+='</div></div><div class="panel"><h3>تسجيل طلب احتياج جديد</h3>';
+ if(types.length){
+ html+='<form id="need_form" onsubmit="createNeedRequest(event)"><div class="form-grid"><div><label>المريض</label><select id="need_patient" required><option value="">اختر المريض</option>'+patients.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ar')).map(p=>'<option value="'+esc(key(p))+'">'+esc(p.name)+' — '+esc(key(p))+'</option>').join('')+'</select></div><div><label>نوع الاحتياج</label><select id="need_type" required onchange="updateNeedTypeFields()"><option value="">اختر النوع</option>'+needTypeOptions()+'</select></div><div><label>الكمية المطلوبة</label><input id="need_quantity" type="number" min="0.01" step="0.01" placeholder="حسب نوع المساعدة"></div><div><label>الأولوية</label><select id="need_priority"><option value="normal">عادية</option><option value="urgent">عاجلة</option><option value="critical">عاجلة جداً</option></select></div></div><div id="need_type_hint" class="muted">اختر نوع الاحتياج لمعرفة وحدة القياس وسياسة التكرار.</div><label>وصف الاحتياج</label><input id="need_description" placeholder="تفاصيل اختيارية"><label>ملاحظات</label><input id="need_notes" placeholder="ملاحظات إضافية"><label>صور أو مستندات داعمة (اختياري)</label><input id="need_attachments" type="file" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"><button type="submit">حفظ طلب الاحتياج</button></form>';
+ }else html+='<div class="notice">أضف نوع مساعدة أولاً من قسم إدارة أنواع المساعدات.</div>';
+ html+='</div><div class="panel"><h3>إدارة أنواع المساعدات</h3><form id="aid_type_form" onsubmit="addAidType(event)"><div class="form-grid"><div><label>اسم النوع</label><input id="aid_type_name" required placeholder="مثال: سرير خشبي"></div><div><label>وحدة القياس</label><input id="aid_type_unit" required placeholder="قطعة، طرد، عبوة..."></div><div><label>سياسة التكرار</label><select id="aid_type_repeat"><option value="one_time">لمرة واحدة</option><option value="repeatable">قابلة للتكرار</option></select></div><div><label>الكمية</label><select id="aid_type_quantity"><option value="required">إلزامية</option><option value="optional">اختيارية</option></select></div><div><label>العملة للمساعدات النقدية</label><select id="aid_type_currency"><option value="">لا ينطبق</option><option value="ILS">شيكل</option><option value="USD">دولار</option></select></div></div><button type="submit">إضافة نوع المساعدة</button></form>';
+ html+=aidTypes.map(t=>'<div class="patient"><div class="line"><strong>'+esc(t.name)+'</strong><span class="tag">'+(t.repeatPolicy==='one_time'?'لمرة واحدة':'قابلة للتكرار')+'</span></div><div class="muted">الوحدة: '+esc(t.unit)+' | '+(t.quantityRequired?'الكمية إلزامية':'الكمية اختيارية')+(t.currency?' | '+(t.currency==='USD'?'دولار':'شيكل'):'')+' | '+(t.active===false?'متوقف':'نشط')+'</div><div class="actions"><button class="secondary" onclick="editAidType(&quot;'+esc(t.id)+'&quot;)">تعديل</button><button class="secondary" onclick="toggleAidType(&quot;'+esc(t.id)+'&quot;)">'+(t.active===false?'إعادة تفعيل':'إيقاف')+'</button></div></div>').join('');
+ html+='</div><div class="panel"><h3>سجل طلبات الاحتياجات</h3><div class="form-grid"><div><label>بحث باسم المريض أو الهوية</label><input id="need_search" oninput="filterNeeds()"></div><div><label>الحالة</label><select id="need_filter_status" onchange="filterNeeds()"><option value="all">كل الحالات</option>'+[['needs','يحتاج'],['reviewing','قيد الدراسة'],['approved','معتمد'],['fulfilled','تمت التلبية'],['rejected','مرفوض'],['not_needed','لا يحتاج']].map(x=>'<option value="'+x[0]+'">'+x[1]+'</option>').join('')+'</select></div><div><label>نوع الاحتياج</label><select id="need_filter_type" onchange="filterNeeds()"><option value="all">كل الأنواع</option>'+aidTypes.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('')+'</select></div><div><label>الأولوية</label><select id="need_filter_priority" onchange="filterNeeds()"><option value="all">كل الأولويات</option><option value="normal">عادية</option><option value="urgent">عاجلة</option><option value="critical">عاجلة جداً</option></select></div></div><div id="need_results">'+needCards(needs)+'</div></div><div class="panel"><h3>تقارير الاحتياجات</h3><div class="actions"><button onclick="exportNeedsReport()">تصدير Excel</button><button class="secondary" onclick="window.print()">طباعة / حفظ PDF</button></div></div>';
+ return html;
+}
+async function addAidType(e){
+ e.preventDefault();const name=document.getElementById('aid_type_name').value.trim(),unit=document.getElementById('aid_type_unit').value.trim();
+ if(!name||!unit)return alert('اسم النوع ووحدة القياس مطلوبان.');
+ if(aidTypes.some(t=>norm(t.name)===norm(name)))return alert('نوع المساعدة مسجل مسبقاً.');
+ aidTypes.push({id:'AT-'+Date.now(),name,unit,repeatPolicy:document.getElementById('aid_type_repeat').value,quantityRequired:document.getElementById('aid_type_quantity').value==='required',currency:document.getElementById('aid_type_currency').value,active:true,createdAt:stamp()});
+ await save();alert('تمت إضافة نوع المساعدة.');
+}
+async function editAidType(id){
+ const t=needTypeById(id);if(!t)return;const name=prompt('اسم نوع المساعدة:',t.name);if(name===null)return;const unit=prompt('وحدة القياس:',t.unit);if(unit===null)return;
+ if(!name.trim()||!unit.trim())return alert('الاسم ووحدة القياس مطلوبان.');
+ if(aidTypes.some(x=>x.id!==id&&norm(x.name)===norm(name)))return alert('يوجد نوع مساعدة بالاسم نفسه.');
+ t.name=name.trim();t.unit=unit.trim();t.updatedAt=stamp();await save();
+}
+async function toggleAidType(id){const t=needTypeById(id);if(!t)return;t.active=t.active===false;await save()}
+function updateNeedTypeFields(){
+ const t=needTypeById(document.getElementById('need_type')?.value),q=document.getElementById('need_quantity'),h=document.getElementById('need_type_hint');
+ if(!t){if(h)h.textContent='اختر نوع الاحتياج لمعرفة وحدة القياس وسياسة التكرار.';if(q)q.required=false;return}
+ if(h)h.textContent='وحدة القياس: '+t.unit+' | '+(t.quantityRequired?'الكمية مطلوبة':'الكمية اختيارية')+' | '+(t.repeatPolicy==='one_time'?'لمرة واحدة':'قابلة للتكرار');
+ if(q){q.required=!!t.quantityRequired;q.placeholder=t.quantityRequired?'أدخل الكمية بوحدة '+t.unit:'الكمية اختيارية ('+t.unit+')'}
+}
+async function readNeedFiles(files){
+ return Promise.all([...files].map(file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve({name:file.name,type:file.type||'application/octet-stream',size:file.size,dataUrl:String(r.result||''),addedAt:stamp()});r.onerror=()=>reject(r.error||new Error('تعذر قراءة المرفق'));r.readAsDataURL(file)})));
+}
+async function createNeedRequest(e){
+ e.preventDefault();const patientId=document.getElementById('need_patient').value,typeId=document.getElementById('need_type').value,t=needTypeById(typeId),priority=document.getElementById('need_priority').value;
+ if(!needPatient(patientId)||!t)return alert('اختر المريض ونوع الاحتياج.');
+ const raw=document.getElementById('need_quantity').value.trim(),quantity=raw===''?null:Number(raw);
+ if(t.quantityRequired&&(!Number.isFinite(quantity)||quantity<=0))return alert('الكمية مطلوبة ويجب أن تكون أكبر من صفر.');
+ if(raw!==''&&(!Number.isFinite(quantity)||quantity<=0))return alert('أدخل كمية صحيحة.');
+ if(needs.some(n=>n.patientId===patientId&&n.typeId===typeId&&activeNeedStatus(n.status)))return alert('لدى هذا المريض طلب قائم من النوع نفسه. لا يمكن تكرار الطلب قبل إغلاقه.');
+ const previous=needPreviousReceipts(patientId,typeId);let exception=null;
+ if(t.repeatPolicy==='one_time'&&previous.length){
+  alert('تنبيه: سبق صرف هذه المساعدة للمريض.\n'+previous.map(x=>x.date+' — '+x.source).join('\n'));
+  if(!await verifyAdmin())return;const reason=prompt('اكتب سبب الاستثناء للسماح بطلب مساعدة صُرفت سابقاً:');
+  if(!reason?.trim())return alert('سبب الاستثناء إلزامي.');if(!confirm('تأكيد تسجيل الطلب الاستثنائي؟'))return;
+  exception={reason:reason.trim(),approvedBy:'مدير التطبيق',approvedAt:stamp(),previousReceipts:previous};
+ }else if(previous.length&&!confirm('تنبيه: سبق للمريض استلام هذا النوع. هل تريد متابعة تسجيل طلب جديد؟'))return;
+ let attachments=[];try{attachments=await readNeedFiles(document.getElementById('need_attachments').files)}catch(err){return alert('تعذر قراءة المرفقات: '+err.message)}
+ const n={id:'SND-N-'+Date.now(),patientId,typeId,typeName:t.name,unit:t.unit,quantity,description:document.getElementById('need_description').value.trim(),notes:document.getElementById('need_notes').value.trim(),priority,status:'needs',createdAt:stamp(),createdBy:'مدير التطبيق',attachments,repeatException:exception,history:[{status:'needs',at:stamp(),by:'مدير التطبيق',reason:'تسجيل الطلب'}]};
+ needs.push(n);await save();alert('تم تسجيل طلب الاحتياج.');
+}
+function needCards(list){
+ if(!list.length)return '<p class="muted">لا توجد طلبات مطابقة.</p>';
+ return list.slice().sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(n=>{
+ const p=needPatient(n.patientId),t=needTypeById(n.typeId),age=Math.max(0,Math.floor((Date.now()-new Date(n.createdAt).getTime())/86400000));
+ let h='<div class="patient"><div class="line"><strong>'+esc(p?.name||'مريض غير معروف')+'</strong><span class="tag">'+needPriorityLabel(n.priority)+'</span></div><div class="muted">الهوية: '+esc(n.patientId)+' | الاحتياج: '+esc(t?.name||n.typeName)+' | الكمية: '+(n.quantity===null?'غير محددة':esc(n.quantity)+' '+esc(n.unit||t?.unit||''))+'</div><div class="line"><span class="tag">'+needStatusLabel(n.status)+'</span><span class="muted">تاريخ الطلب: '+esc(n.createdAt)+' | مدة الانتظار: '+age+' يوماً</span></div>';
+ if(n.description)h+='<p>'+esc(n.description)+'</p>';if(n.repeatException)h+='<div class="notice">طلب استثنائي بعد صرف سابق: '+esc(n.repeatException.reason)+'</div>';
+ if(n.attachments?.length)h+='<div class="muted">المرفقات: '+n.attachments.map(a=>'<a href="'+a.dataUrl+'" target="_blank">'+esc(a.name)+'</a>').join(' | ')+'</div>';
+ if(n.status==='needs')h+='<button onclick="setNeedStatus(&quot;'+esc(n.id)+'&quot;,&quot;reviewing&quot;)">بدء الدراسة</button>';
+ if(n.status==='reviewing')h+='<button onclick="setNeedStatus(&quot;'+esc(n.id)+'&quot;,&quot;approved&quot;)">اعتماد الطلب</button>';
+ if(activeNeedStatus(n.status))h+='<div class="actions"><button class="warn" onclick="setNeedStatus(&quot;'+esc(n.id)+'&quot;,&quot;rejected&quot;)">رفض الطلب</button><button class="secondary" onclick="setNeedStatus(&quot;'+esc(n.id)+'&quot;,&quot;not_needed&quot;)">لا يحتاج</button></div>';
+ h+='<button class="secondary" onclick="showNeedHistory(&quot;'+esc(n.id)+'&quot;)">سجل الطلب</button><div id="need_history_'+esc(n.id)+'"></div></div>';return h;
+ }).join('');
+}
+async function setNeedStatus(id,status){
+ const n=needs.find(x=>x.id===id);if(!n||!activeNeedStatus(n.status))return;
+ if(status==='fulfilled')return alert('تتحول حالة الطلب إلى تمت التلبية عند تسجيل التسليم الفعلي في دفعة المساعدات.');
+ let reason='';if(status==='rejected'){reason=prompt('سبب رفض الطلب (إلزامي):')||'';if(!reason.trim())return alert('يجب تسجيل سبب الرفض.')}
+ if(!confirm('تأكيد تغيير حالة الطلب إلى «'+needStatusLabel(status)+'»؟'))return;
+ n.status=status;n.updatedAt=stamp();n.history=n.history||[];n.history.push({status,at:stamp(),by:'مدير التطبيق',reason:reason.trim()});if(status==='rejected')n.rejectionReason=reason.trim();await save();
+}
+function showNeedHistory(id){
+ const n=needs.find(x=>x.id===id),el=document.getElementById('need_history_'+id);if(!n||!el)return;
+ el.innerHTML='<div class="notice"><strong>السجل التاريخي للطلب</strong>'+((n.history||[]).map(h=>'<div class="muted">'+esc(h.at)+' — '+needStatusLabel(h.status)+' — '+esc(h.by||'مدير التطبيق')+(h.reason?' — '+esc(h.reason):'')+'</div>').join('')||'<p>لا يوجد سجل.</p>')+'</div>';
+}
+function filterNeeds(){
+ const q=norm(document.getElementById('need_search')?.value||''),st=document.getElementById('need_filter_status')?.value||'all',ty=document.getElementById('need_filter_type')?.value||'all',pr=document.getElementById('need_filter_priority')?.value||'all';
+ const list=needs.filter(n=>{const p=needPatient(n.patientId);return (!q||norm((p?.name||'')+' '+n.patientId).includes(q))&&(st==='all'||n.status===st)&&(ty==='all'||n.typeId===ty)&&(pr==='all'||n.priority===pr)});
+ const el=document.getElementById('need_results');if(el)el.innerHTML=needCards(list);
+}
+function exportNeedsReport(){
+ const rows=[['رقم الطلب','اسم المريض','رقم الهوية','نوع الاحتياج','الكمية','الوحدة','الأولوية','الحالة','تاريخ الطلب','تاريخ آخر تحديث','سبب الرفض']];
+ needs.forEach(n=>{const p=needPatient(n.patientId);rows.push([n.id,p?.name||'',n.patientId,n.typeName,n.quantity??'',n.unit,needPriorityLabel(n.priority),needStatusLabel(n.status),n.createdAt,n.updatedAt||'',n.rejectionReason||''])});
+ const blob=makeXlsx(rows,'طلبات الاحتياجات');download('تقرير-طلبات-الاحتياجات.xlsx',blob,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
 function patientDataReport(){
  loadPatientReportPrefs();
  const rows=patients.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ar',{sensitivity:'base'}));
