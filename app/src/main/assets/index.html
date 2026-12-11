@@ -734,16 +734,18 @@ function exportAidBatch(id){
 }
 function filteredAidBatches(){
  const from=document.getElementById('aid_report_from')?.value||'',to=document.getElementById('aid_report_to')?.value||'',type=document.getElementById('aid_report_type')?.value||'all',donor=document.getElementById('aid_report_donor')?.value||'all';
- return aidBatches.filter(b=>b.status!=='canceled'&&(!from||b.date>=from)&&(!to||b.date<=to)&&(type==='all'||b.aidTypeId===type)&&(donor==='all'||b.donorId===donor));
+ const inRange=d=>(!from||d>=from)&&(!to||d<=to);
+ return aidBatches.filter(b=>b.status!=='canceled'&&(type==='all'||b.aidTypeId===type)&&(donor==='all'||b.donorId===donor)&&(inRange(b.date)||(b.items||[]).some(i=>i.delivered&&inRange(i.deliveredAt||''))));
 }
 function aidBatchesSummaryRows(){
- const list=filteredAidBatches(),delivered=list.flatMap(b=>(b.items||[]).filter(i=>i.delivered).map(i=>({b,i}))),unique=new Set(delivered.map(x=>String(x.i.patientId)));
- const rows=[['التقرير الإجمالي لدفعات المساعدات'],['عدد الدفعات',list.length],['عدد المرضى المستفيدين الفعليين (دون تكرار)',unique.size],['عدد عمليات التسليم الفعلية',delivered.length],['ملاحظة','تعرض الكميات منفصلة حسب نوع المساعدة ووحدة قياسها.'],[],['حسب نوع المساعدة','الوحدة','عدد المرضى دون تكرار','عدد عمليات التسليم','الكمية الموزعة','الكمية غير الموزعة المعروفة']];
+ const list=filteredAidBatches(),from=document.getElementById('aid_report_from')?.value||'',to=document.getElementById('aid_report_to')?.value||'',inRange=d=>(!from||d>=from)&&(!to||d<=to);
+ const delivered=list.flatMap(b=>(b.items||[]).filter(i=>i.delivered&&inRange(i.deliveredAt||'')).map(i=>({b,i}))),unique=new Set(delivered.map(x=>String(x.i.patientId)));
+ const rows=[['التقرير الإجمالي لدفعات المساعدات'],['عدد الدفعات المدرجة',list.length],['عدد المرضى المستفيدين فعلياً خلال الفترة (دون تكرار)',unique.size],['عدد عمليات التسليم الفعلية خلال الفترة',delivered.length],['ملاحظة','تُحتسب عمليات التسليم والمستفيدون بحسب تاريخ التسليم الفعلي، وتُدرج الدفعة إذا وقع تاريخها أو أحد تسليماتها ضمن الفترة.'],[],['حسب نوع المساعدة','الوحدة','عدد المرضى دون تكرار خلال الفترة','عمليات التسليم خلال الفترة','الكمية الموزعة خلال الفترة','الكمية غير الموزعة الحالية']];
  aidTypes.forEach(t=>{const bs=list.filter(b=>b.aidTypeId===t.id),arr=delivered.filter(x=>x.b.aidTypeId===t.id);if(bs.length||arr.length){const known=bs.filter(b=>b.totalQuantity!==null);rows.push([t.name,t.unit+(t.currency?' ('+(t.currency==='USD'?'دولار':'شيكل')+')':''),new Set(arr.map(x=>String(x.i.patientId))).size,arr.length,arr.reduce((s,x)=>s+Number(x.i.quantity||0),0),known.length?known.reduce((s,b)=>s+(aidBatchTotals(b).remaining||0),0):'غير محسوبة'])}});
- rows.push([],['حسب الجهة المانحة ونوع المساعدة','نوع المساعدة','الوحدة','عدد الدفعات','عدد عمليات التسليم','الكمية الموزعة']);
+ rows.push([],['حسب الجهة المانحة ونوع المساعدة','نوع المساعدة','الوحدة','عدد الدفعات المدرجة','عمليات التسليم خلال الفترة','الكمية الموزعة خلال الفترة']);
  const pairs=[...new Set(list.map(b=>b.donorId+'|'+b.aidTypeId))];pairs.forEach(pair=>{const [donorId,typeId]=pair.split('|'),bs=list.filter(b=>b.donorId===donorId&&b.aidTypeId===typeId),arr=delivered.filter(x=>x.b.donorId===donorId&&x.b.aidTypeId===typeId);rows.push([bs[0]?.donorName||'',bs[0]?.aidTypeName||'',bs[0]?.unit||'',bs.length,arr.length,arr.reduce((s,x)=>s+Number(x.i.quantity||0),0)])});
- rows.push([],['تفاصيل الدفعات','نوع المساعدة','الجهة المانحة','التاريخ','الكمية الإجمالية','الوحدة','المستفيدون المدرجون','تم التسليم','لم يتم التسليم','المستبعدون','الكمية الموزعة','الكمية غير الموزعة']);
- list.forEach(b=>{const t=aidBatchTotals(b);rows.push([b.id,b.aidTypeName,b.donorName,b.date,b.totalQuantity??'',b.unit,t.total,t.delivered,t.pending,t.excluded,t.deliveredQty,t.remaining??''])});
+ rows.push([],['تفاصيل الدفعات','نوع المساعدة','الجهة المانحة','تاريخ الدفعة','الكمية الإجمالية','الوحدة','المستفيدون المدرجون','عمليات التسليم خلال الفترة','الكمية الموزعة خلال الفترة','لم يتم التسليم حالياً','المستبعدون','الكمية غير الموزعة الحالية']);
+ list.forEach(b=>{const t=aidBatchTotals(b),arr=delivered.filter(x=>x.b.id===b.id);rows.push([b.id,b.aidTypeName,b.donorName,b.date,b.totalQuantity??'',b.unit,t.total,arr.length,arr.reduce((s,x)=>s+Number(x.i.quantity||0),0),t.pending,t.excluded,t.remaining??''])});
  return rows;
 }
 function exportAidBatchesSummary(){
