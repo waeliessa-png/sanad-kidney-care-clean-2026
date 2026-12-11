@@ -16,7 +16,7 @@
 </footer>
 <script>
 const INITIAL=[];
-const DB='sand-kidney-v1';let db,patients=[],cycles={},distributions=[],donors=[],adminPin=null,selectedMonth=new Date().toISOString().slice(0,7),section='نساء',session='1',visitDate=localDate(),view='home',query='',needs=[],needTypes=[],aidBatches=[],aidTypes=[],aidDonors=[],historicalAids=[],historicalImportPreview=[],historicalImportFileName='',reportType='all_unpaid',reportDonor='all',reportDistribution='all',preview=null,patientFormOpen=false,patientEditId='',deactivatePatientId='',missingSelectedIds=[],missingPatientIds=[],missingReportFile='',missingReportDate='',missingReportBackupConfirmed=false,patientFormReturnView='';
+const DB='sand-kidney-v1';let db,patients=[],cycles={},distributions=[],donors=[],adminPin=null,selectedMonth=new Date().toISOString().slice(0,7),section='نساء',session='1',visitDate=localDate(),view='home',query='',needs=[],needTypes=[],aidBatches=[],aidTypes=[],aidDonors=[],historicalAids=[],historicalImportPreview=[],historicalImportFileName='',bulkNeedsPreview=[],bulkNeedsFileName='',reportType='all_unpaid',reportDonor='all',reportDistribution='all',preview=null,patientFormOpen=false,patientEditId='',deactivatePatientId='',missingSelectedIds=[],missingPatientIds=[],missingReportFile='',missingReportDate='',missingReportBackupConfirmed=false,patientFormReturnView='';
 function localDate(){let d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 const weekday=d=>d?new Date(d+'T12:00:00').toLocaleDateString('ar',{weekday:'long'}):'';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -402,7 +402,52 @@ function updateBatchPatientOptions(batchId){const mode=document.getElementById('
 function bulkImportsView(){
  const types=aidTypes.filter(t=>t.active!==false),donors=activeAidDonors();
  return '<div class="panel"><h3>استيراد المساعدات التاريخية</h3><p class="muted">تسجيل مساعدات صُرفت قبل استخدام التطبيق داخل سجل المريض، دون إنشاء دفعة توزيع جديدة.</p><div class="form-grid"><div><label>نوع المساعدة الافتراضي (عند غياب عمود النوع)</label><select id="hist_default_type"><option value="">اختر إذا كان الكشف لنوع واحد</option>'+types.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('')+'</select></div><div><label>تاريخ موحد للسجلات التي لا تحمل تاريخاً</label><input id="hist_default_date" type="date"></div><div><label>جهة مانحة افتراضية</label><select id="hist_default_donor"><option value="">غير محددة</option>'+donors.map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+'</option>').join('')+'</select></div><div><label>الكمية الموحدة لكل مريض</label><input id="hist_default_quantity" type="number" min="0.01" step="0.01" value="1"></div></div><label>ملف المساعدات السابقة Excel أو CSV</label><input id="hist_file" type="file" accept=".xlsx,.csv"><button onclick="importHistoricalAidFile(document.getElementById(&quot;hist_file&quot;).files[0])">قراءة الكشف ومعاينته</button><div id="historical_import_preview"></div></div>'+
- '<div class="panel"><h3>استيراد احتياجات المرضى جماعياً</h3><p class="muted">سيتم استكمال هذه الوظيفة في المرحلة التالية.</p></div>';
+ '<div class="panel"><h3>استيراد احتياجات المرضى جماعياً</h3><p class="muted">استيراد كشف المرضى الذين يحتاجون إلى نوع مساعدة محدد. لا يُنشأ أي طلب قبل مراجعتك واعتمادك النهائي.</p><div class="form-grid"><div><label>نوع الاحتياج الافتراضي (عند غياب عمود النوع)</label><select id="need_bulk_type"><option value="">اختر نوع الاحتياج</option>'+types.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('')+'</select></div><div><label>تاريخ الطلب الموحد للصفوف التي لا تحمل تاريخاً</label><input id="need_bulk_date" type="date" value="'+localDate()+'"></div><div><label>الأولوية الافتراضية</label><select id="need_bulk_priority"><option value="normal">عادية</option><option value="urgent">عاجلة</option><option value="critical">عاجلة جداً</option></select></div></div><label>ملف كشف الاحتياجات Excel أو CSV</label><input id="need_bulk_file" type="file" accept=".xlsx,.csv"><button onclick="importBulkNeedsFile(document.getElementById(&quot;need_bulk_file&quot;).files[0])">قراءة الكشف ومعاينته</button><div id="bulk_needs_preview"></div></div>'
+}
+
+function renderBulkNeedsPreview(){
+ const el=document.getElementById('bulk_needs_preview');if(!el)return;
+ const rows=bulkNeedsPreview,ready=rows.filter(x=>x.include&&!x.duplicate&&!x.activeDuplicate&&!x.blocked&&!x.typeError&&(x.patient||x.linkedPatientId)).length;
+ el.innerHTML='<div class="notice"><strong>معاينة كشف الاحتياجات: '+esc(bulkNeedsFileName)+'</strong><div>إجمالي الصفوف: '+rows.length+' | جاهزة للاعتماد: '+ready+' | مرضى غير مطابقين: '+rows.filter(x=>!x.patient&&!x.linkedPatientId).length+' | طلبات قائمة مكررة: '+rows.filter(x=>x.activeDuplicate).length+' | سبق تلقي مساعدة لمرة واحدة: '+rows.filter(x=>x.blocked).length+' | نوع غير معروف: '+rows.filter(x=>x.typeError).length+'</div><p>الكمية ثابتة: وحدة واحدة لكل مريض. لا ينشأ أي طلب حتى تضغط زر الاعتماد.</p></div><div class="scroll"><table><thead><tr><th>إضافة</th><th>الصف</th><th>رقم الهوية</th><th>اسم المريض</th><th>ربط المريض</th><th>نوع الاحتياج</th><th>تاريخ الطلب</th><th>الحالة</th></tr></thead><tbody>'+rows.map((x,i)=>'<tr><td><input type="checkbox" '+(x.include?'checked ':'')+((x.duplicate||x.activeDuplicate||x.blocked||x.typeError)?'disabled ':'')+'onchange="bulkNeedsPreview['+i+'].include=this.checked"></td><td>'+x.rowNumber+'</td><td>'+esc(x.patientId)+'</td><td>'+esc(x.fileName)+'</td><td>'+(x.patient?esc(x.patientName):'<select onchange="setBulkNeedPatientLink('+i+',this.value)"><option value="">اختر المريض الصحيح</option>'+patients.map(p=>'<option value="'+esc(key(p))+'">'+esc(p.name)+' — '+esc(key(p))+'</option>').join('')+'</select>')+'</td><td>'+(x.typeError?'<select onchange="setBulkNeedType('+i+',this.value)"><option value="">اختر النوع الصحيح</option>'+types.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('')+'</select>':esc(x.typeName))+'</td><td><input type="date" value="'+esc(x.date)+'" onchange="bulkNeedsPreview['+i+'].date=this.value"></td><td>'+esc(x.result)+'</td></tr>').join('')+'</tbody></table></div><div class="actions"><button onclick="setAllBulkNeeds(true)">تحديد كل الطلبات المؤهلة</button><button class="secondary" onclick="setAllBulkNeeds(false)">إلغاء التحديد</button><button onclick="confirmBulkNeedsImport()">اعتماد وإنشاء الطلبات المحددة</button><button class="secondary" onclick="exportBulkNeedsResult()">تصدير نتيجة المعاينة Excel</button></div>';
+}
+function setAllBulkNeeds(v){bulkNeedsPreview.forEach(x=>{if(!x.duplicate&&!x.activeDuplicate&&!x.blocked&&!x.typeError&&(x.patient||x.linkedPatientId))x.include=!!v});renderBulkNeedsPreview()}
+function setBulkNeedPatientLink(i,id){const x=bulkNeedsPreview[i];if(!x)return;x.linkedPatientId=id||'';x.include=!!id&&!x.duplicate&&!x.activeDuplicate&&!x.blocked&&!x.typeError;x.result=id?'تم ربط المريض يدوياً — راجع قبل الاعتماد':'لم يتم ربط المريض';renderBulkNeedsPreview()}
+function setBulkNeedType(i,id){const x=bulkNeedsPreview[i],t=aidTypes.find(v=>v.id===id);if(!x||!t)return;x.typeId=t.id;x.typeName=t.name;x.unit=aidTypeUnit(t);x.typeError=false;x.blocked=t.repeatPolicy==='one_time'&&needPreviousReceipts(x.linkedPatientId||x.patientId,t.id).length>0;x.include=!!(x.patient||x.linkedPatientId)&&!x.duplicate&&!x.activeDuplicate&&!x.blocked;x.result=x.blocked?'سبق تلقي هذا النوع المصنف لمرة واحدة — مستبعد':'تم تحديد النوع — جاهز للمراجعة';renderBulkNeedsPreview()}
+async function importBulkNeedsFile(file){
+ if(!file)return;try{
+  const rows=file.name.toLowerCase().endsWith('.csv')?csvParse((await file.text()).replace(/^\ufeff/,'')):await readXlsx(file);
+  const idAliases=['رقم الهوية','الهوية','رقم هوية المريض','رقم الملف','id','patient id','national id'],hidx=rows.findIndex(r=>r.some(c=>idAliases.includes(norm(c))));
+  if(hidx<0)throw Error('لم أجد عمود رقم الهوية في الملف.');
+  const heads=rows[hidx].map(norm),ci=headerIndex(heads,idAliases),ni=headerIndex(heads,['الاسم','اسم المريض','اسم المستفيد','name','patient name']),ti=headerIndex(heads,['نوع الاحتياج','نوع المساعدة','نوع المساعدة المطلوبة','نوع الدعم','aid type']),di=headerIndex(heads,['تاريخ الطلب','تاريخ التسجيل','request date']);
+  const defaultType=document.getElementById('need_bulk_type')?.value||'',defaultDate=document.getElementById('need_bulk_date')?.value||localDate(),priority=document.getElementById('need_bulk_priority')?.value||'normal';
+  if(ti<0&&!defaultType)throw Error('اختر نوع الاحتياج الافتراضي؛ فالملف لا يحتوي على عمود نوع الاحتياج.');
+  const seen=new Set(),out=[];
+  rows.slice(hidx+1).forEach((r,j)=>{
+   const pid=String(r[ci]??'').trim();if(!pid)return;
+   const fileType=ti>=0?String(r[ti]??'').trim():'',typeName=fileType||aidTypes.find(t=>t.id===defaultType)?.name||'',t=fileType?(aidTypes.find(a=>norm(a.name)===norm(fileType))||aidTypes.find(a=>a.id===fileType)||null):aidTypes.find(a=>a.id===defaultType)||null;
+   const date=importedDateValue(di>=0?r[di]:'')||defaultDate,patient=needPatient(pid),typeError=!t,dupKey=pid+'|'+(t?.id||norm(typeName)),duplicate=seen.has(dupKey);seen.add(dupKey);
+   const activeDuplicate=!!(patient&&t&&needs.some(n=>String(n.patientId)===String(pid)&&String(n.typeId)===String(t.id)&&activeNeedStatus(n.status)));
+   const previous=patient&&t?needPreviousReceipts(pid,t.id):[],blocked=!!(t?.repeatPolicy==='one_time'&&previous.length>0);
+   const result=duplicate?'مكرر داخل الملف':!patient?'المريض غير موجود — يلزم الربط اليدوي':typeError?'نوع الاحتياج غير معروف':activeDuplicate?'لدى المريض طلب قائم من النوع نفسه':blocked?'سبق للمريض استلام هذا النوع المصنف لمرة واحدة':previous.length?'سبق للمريض استلام النوع — راجع سجل الاستفادة':'جاهز للمراجعة';
+   out.push({rowNumber:hidx+j+2,patientId:pid,fileName:ni>=0?String(r[ni]??'').trim():'',patientName:patient?.name||'',linkedPatientId:'',typeId:t?.id||'',typeName:t?.name||typeName,unit:aidTypeUnit(t),date,priority,quantity:1,patient:!!patient,typeError,duplicate,activeDuplicate,blocked,include:!!patient&&!typeError&&!duplicate&&!activeDuplicate&&!blocked,result});
+  });
+  bulkNeedsPreview=out;bulkNeedsFileName=file.name;renderBulkNeedsPreview();
+ }catch(e){alert('تعذر قراءة كشف الاحتياجات: '+e.message)}
+}
+async function confirmBulkNeedsImport(){
+ const chosen=bulkNeedsPreview.filter(x=>x.include&&!x.duplicate&&!x.activeDuplicate&&!x.blocked&&!x.typeError&&(x.patient||x.linkedPatientId));
+ if(!chosen.length)return alert('لم تحدد أي طلبات مؤهلة للاعتماد.');
+ const recheck=chosen.filter(x=>{const pid=x.linkedPatientId||x.patientId;return !needs.some(n=>String(n.patientId)===String(pid)&&String(n.typeId)===String(x.typeId)&&activeNeedStatus(n.status))});
+ if(recheck.length!==chosen.length)return alert('تغيرت حالة بعض الطلبات أو أصبح لها طلب قائم. أعد قراءة الكشف ومراجعته قبل الاعتماد.');
+ if(!confirm('سيتم إنشاء '+chosen.length+' طلب احتياج جديداً. الكمية وحدة واحدة لكل مريض. هل توافق على إنشاء الطلبات المحددة؟'))return;
+ const now=stamp();
+ chosen.forEach(x=>{const pid=x.linkedPatientId||x.patientId,t=needTypeById(x.typeId);needs.push({id:'SND-N-'+Date.now()+'-'+needs.length,patientId:pid,typeId:t.id,typeName:t.name,unit:aidTypeUnit(t),quantity:1,description:'استيراد جماعي من كشف: '+bulkNeedsFileName,notes:'',priority:x.priority||'normal',status:'needs',createdAt:x.date||localDate(),createdAtISO:new Date((x.date||localDate())+'T12:00:00').toISOString(),createdBy:'مدير التطبيق',attachments:[],bulkImport:{fileName:bulkNeedsFileName,rowNumber:x.rowNumber,sourcePatientId:x.patientId},history:[{status:'needs',at:now,by:'مدير التطبيق',reason:'إنشاء طلب عبر الاستيراد الجماعي'}]});x.include=false;x.imported=true;x.result='تم إنشاء الطلب بنجاح'});
+ await save();renderBulkNeedsPreview();alert('تم إنشاء '+chosen.length+' طلب احتياج بنجاح. يمكنك مراجعتها الآن في وحدة احتياجات المرضى.');
+}
+function exportBulkNeedsResult(){
+ if(!bulkNeedsPreview.length)return alert('لا توجد نتيجة لتصديرها.');
+ const rows=[['رقم الصف','رقم الهوية في الملف','اسم المريض في الملف','اسم المريض في سند','نوع الاحتياج','تاريخ الطلب','الكمية','الحالة'],...bulkNeedsPreview.map(x=>[x.rowNumber,x.patientId,x.fileName,x.patientName,x.typeName,x.date,1,x.result])];
+ download('نتيجة-استيراد-احتياجات-المرضى.xlsx',makeXlsx(rows,'نتيجة الاستيراد'));
 }
 function importedDateValue(v){
  const x=String(v??'').trim();if(!x)return '';
