@@ -390,7 +390,7 @@ function needsView(){
  const count=v=>needs.filter(n=>n.status===v).length;
  const urgent=active.filter(n=>n.priority==='urgent'||n.priority==='critical').length;
  const types=aidTypes.filter(x=>x.active!==false);
- let html='<div class="panel"><div class="line"><div><h3>لوحة احتياجات المرضى</h3><p class="muted">متابعة الطلبات وتحديد الأولويات والاستفادة السابقة.</p></div><button onclick="document.getElementById(&quot;need_form&quot;).scrollIntoView()">تسجيل احتياج</button></div><div class="grid">';
+ let html='<div class="panel"><div class="line"><div><h3>لوحة احتياجات المرضى</h3><p class="muted">متابعة الطلبات وتحديد الأولويات والاستفادة السابقة.</p></div><button onclick="(document.getElementById(&quot;need_form&quot;)||document.getElementById(&quot;aid_type_form&quot;)).scrollIntoView()">تسجيل احتياج</button></div><div class="grid">';
  [['طلبات جديدة',count('needs')],['قيد الدراسة',count('reviewing')],['معتمدة تنتظر التلبية',count('approved')],['طلبات عاجلة',urgent],['تمت تلبيتها',count('fulfilled')],['مرفوضة',count('rejected')],['لا يحتاج',count('not_needed')]].forEach(x=>html+='<div class="stat"><b>'+x[1]+'</b>'+x[0]+'</div>');
  html+='</div></div><div class="panel"><h3>تسجيل طلب احتياج جديد</h3>';
  if(types.length){
@@ -755,7 +755,7 @@ function printAidHtml(title,rows){
  const table='<table><tbody>'+rows.map((r,i)=>'<tr>'+r.map(c=>(i===0?'<th>':'<td>')+esc(c??'')+(i===0?'</th>':'</td>')).join('')+'</tr>').join('')+'</tbody></table>';
  const area=document.createElement('div');area.id='aid_print_area';area.innerHTML='<h2>'+esc(title)+'</h2>'+table;document.body.appendChild(area);document.body.classList.add('aid-printing');
  const cleanup=()=>{document.body.classList.remove('aid-printing');area.remove();window.removeEventListener('afterprint',cleanup)};
- window.addEventListener('afterprint',cleanup,{once:true});window.print();setTimeout(cleanup,2500);
+ window.addEventListener('afterprint',cleanup,{once:true});window.print();setTimeout(cleanup,15000);
 }
 function printAidBatch(id){
  const b=aidBatches.find(x=>x.id===id);if(!b)return;const t=aidBatchTotals(b);
