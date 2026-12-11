@@ -565,6 +565,30 @@ function aidBatchCard(b){
  const t=aidBatchTotals(b);
  return '<div class="patient"><div class="line"><strong>'+esc(b.id)+' — '+esc(b.aidTypeName)+'</strong><span class="tag">'+(b.status==='open'?'مفتوحة':b.status==='closed'?'مغلقة':'ملغاة')+'</span></div><div class="muted">التاريخ: '+esc(b.date)+' | الجهة: '+esc(b.donorName)+' | الإجمالي: '+(b.totalQuantity===null?'غير محدد':esc(b.totalQuantity)+' '+esc(b.unit))+'</div><div class="muted">المستفيدون: '+t.total+' | تم التسليم: '+t.delivered+' | لم يتم: '+t.pending+' | مستبعدون: '+t.excluded+' | الكمية الموزعة: '+t.deliveredQty+' '+esc(b.unit)+(t.remaining===null?'':' | غير موزع: '+t.remaining+' '+esc(b.unit))+'</div><div class="actions"><button onclick="openAidBatch(&quot;'+esc(b.id)+'&quot;)">إدارة الدفعة</button><button class="secondary" onclick="editAidBatch(&quot;'+esc(b.id)+'&quot;)">تعديل بيانات الدفعة</button><button class="secondary" onclick="exportAidBatch(&quot;'+esc(b.id)+'&quot;)">تقرير الدفعة Excel</button></div><div id="aid_batch_detail_'+esc(b.id)+'"></div></div>';
 }
+
+function aidBatchItemActions(b,it,i){
+ const id=b.id;if(b.status==='canceled')return '';
+ if(b.status==='open'){
+  if(it.delivered)return '<span class="muted">'+esc(it.deliveredAt||'')+' — '+esc(it.receiverName||'')+'</span>';
+  if(it.status==='excluded')return '<button class="secondary" onclick="reinstateAidRecipient(&quot;'+esc(id)+'&quot;,'+i+')">إعادة إدراج</button>';
+  return '<button onclick="recordAidDelivery(&quot;'+esc(id)+'&quot;,'+i+')">تسجيل التسليم</button><button class="secondary" onclick="editAidRecipientQuantity(&quot;'+esc(id)+'&quot;,'+i+')">تعديل الكمية</button><button class="secondary" onclick="excludeAidRecipient(&quot;'+esc(id)+'&quot;,'+i+')">استبعاد</button>';
+ }
+ let html='';if(it.delivered)html+='<button class="secondary" onclick="correctAidDelivery(&quot;'+esc(id)+'&quot;,'+i+')">تصحيح سجل التسليم</button>';
+ html+='<button class="secondary" onclick="correctAidRecipient(&quot;'+esc(id)+'&quot;,'+i+')">تصحيح بيانات المستفيد</button>';
+ if(!it.delivered&&it.status!=='excluded')html+='<button class="secondary" onclick="correctAidRecipientQuantity(&quot;'+esc(id)+'&quot;,'+i+')">تصحيح الكمية المخصصة</button>';
+ return html;
+}
+async function correctAidRecipientQuantity(id,index){
+ const b=aidBatches.find(x=>x.id===id),it=b?.items?.[index];if(!b||b.status!=='closed'||!it||it.delivered||it.status==='excluded')return;
+ if((await verifyAdmin())===false)return;
+ const value=prompt('الكمية المخصصة الجديدة:',String(it.quantity||1));if(value===null)return;const next=Number(value);
+ if(!Number.isFinite(next)||next<=0)return alert('الكمية غير صحيحة.');
+ const reason=prompt('سبب تصحيح الكمية بعد إغلاق الدفعة (إلزامي):');if(!reason?.trim())return alert('سبب التصحيح مطلوب.');
+ const old=it.quantity;it.quantity=next;it.corrections=it.corrections||[];it.corrections.push({field:'الكمية المخصصة',oldValue:old,newValue:next,reason:reason.trim(),at:stamp(),by:'مدير التطبيق'});
+ b.history=b.history||[];b.history.push({action:'تصحيح الكمية المخصصة',patientId:it.patientId,oldValue:old,newValue:next,reason:reason.trim(),at:stamp(),by:'مدير التطبيق'});
+ await save();openAidBatch(id);
+}
+
 function openAidBatch(id){
  const b=aidBatches.find(x=>x.id===id),el=document.getElementById('aid_batch_detail_'+id);if(!b||!el)return;
  const t=aidBatchTotals(b);
@@ -576,7 +600,7 @@ function openAidBatch(id){
  html+='<div class="notice"><strong>مراجعة الاستيراد</strong>'+b.importPreview.map(x=>'<div>'+esc(x.name||'بدون اسم')+' — '+esc(x.patientId||'بدون هوية')+' — '+esc(x.result)+'</div>').join('')+'<button onclick="confirmAidBatchImport(&quot;'+esc(id)+'&quot;)">اعتماد المرضى المطابقين غير المكررين</button></div>';
  }
  html+='<h4>كشف المستفيدين</h4><div class="scroll"><table><thead><tr><th>المريض</th><th>الكمية</th><th>الحالة</th><th>التسليم / الإجراء</th></tr></thead><tbody>';
- html+=(b.items||[]).map((it,i)=>{const p=needPatient(it.patientId),status=it.delivered?'تم التسليم':it.status==='excluded'?'مستبعد من الدفعة':'لم يتم التسليم';let action=it.delivered?'<span class="muted">'+esc(it.deliveredAt||'')+' — '+esc(it.receiverName||'')+'</span><button class="secondary" onclick="correctAidDelivery(&quot;'+esc(id)+'&quot;,'+i+')">تصحيح سجل التسليم</button>':it.status==='excluded'?'<button class="secondary" onclick="reinstateAidRecipient(&quot;'+esc(id)+'&quot;,'+i+')">إعادة إدراج</button>':'<button onclick="recordAidDelivery(&quot;'+esc(id)+'&quot;,'+i+')">تسجيل التسليم</button><button class="secondary" onclick="editAidRecipientQuantity(&quot;'+esc(id)+'&quot;,'+i+')">تعديل الكمية</button><button class="secondary" onclick="excludeAidRecipient(&quot;'+esc(id)+'&quot;,'+i+')">استبعاد</button>';action+='<button class="secondary" onclick="correctAidRecipient(&quot;'+esc(id)+'&quot;,'+i+')">تصحيح بيانات المستفيد</button>';return '<tr><td>'+esc(p?.name||it.patientId)+'<div class="muted">'+esc(it.patientId)+'</div></td><td>'+esc(it.quantity)+' '+esc(b.unit)+'</td><td>'+status+'</td><td>'+action+'</td></tr>'}).join('');
+ html+=(b.items||[]).map((it,i)=>{const p=needPatient(it.patientId),status=it.delivered?'تم التسليم':it.status==='excluded'?'مستبعد من الدفعة':'لم يتم التسليم';let action=aidBatchItemActions(b,it,i);return '<tr><td>'+esc(p?.name||it.patientId)+'<div class="muted">'+esc(it.patientId)+'</div></td><td>'+esc(it.quantity)+' '+esc(b.unit)+'</td><td>'+status+'</td><td>'+action+'</td></tr>'}).join('');
  html+='</tbody></table></div><div class="actions">';
  if(b.status==='open')html+='<button onclick="closeAidBatch(&quot;'+esc(id)+'&quot;)">إغلاق الدفعة</button><button class="warn" onclick="cancelAidBatch(&quot;'+esc(id)+'&quot;)">إلغاء الدفعة</button>';
  if(b.status==='closed')html+='<button onclick="reopenAidBatch(&quot;'+esc(id)+'&quot;)">إعادة فتح الدفعة</button>';
