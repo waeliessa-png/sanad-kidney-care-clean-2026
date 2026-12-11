@@ -536,7 +536,7 @@ function openAidBatch(id){
  html+='<div class="notice"><strong>مراجعة الاستيراد</strong>'+b.importPreview.map(x=>'<div>'+esc(x.name||'بدون اسم')+' — '+esc(x.patientId||'بدون هوية')+' — '+esc(x.result)+'</div>').join('')+'<button onclick="confirmAidBatchImport(&quot;'+esc(id)+'&quot;)">اعتماد المرضى المطابقين غير المكررين</button></div>';
  }
  html+='<h4>كشف المستفيدين</h4><div class="scroll"><table><thead><tr><th>المريض</th><th>الكمية</th><th>الحالة</th><th>التسليم / الإجراء</th></tr></thead><tbody>';
- html+=(b.items||[]).map((it,i)=>{const p=needPatient(it.patientId),status=it.delivered?'تم التسليم':it.status==='excluded'?'مستبعد من الدفعة':'لم يتم التسليم';let action=it.delivered?'<span class="muted">'+esc(it.deliveredAt||'')+' — '+esc(it.receiverName||'')+'</span><button class="secondary" onclick="correctAidDelivery(&quot;'+esc(id)+'&quot;,'+i+')">تصحيح سجل التسليم</button>':it.status==='excluded'?'<button class="secondary" onclick="reinstateAidRecipient(&quot;'+esc(id)+'&quot;,'+i+')">إعادة إدراج</button>':'<button onclick="recordAidDelivery(&quot;'+esc(id)+'&quot;,'+i+')">تسجيل التسليم</button><button class="secondary" onclick="excludeAidRecipient(&quot;'+esc(id)+'&quot;,'+i+')">استبعاد</button>';return '<tr><td>'+esc(p?.name||it.patientId)+'<div class="muted">'+esc(it.patientId)+'</div></td><td>'+esc(it.quantity)+' '+esc(b.unit)+'</td><td>'+status+'</td><td>'+action+'</td></tr>'}).join('');
+ html+=(b.items||[]).map((it,i)=>{const p=needPatient(it.patientId),status=it.delivered?'تم التسليم':it.status==='excluded'?'مستبعد من الدفعة':'لم يتم التسليم';let action=it.delivered?'<span class="muted">'+esc(it.deliveredAt||'')+' — '+esc(it.receiverName||'')+'</span><button class="secondary" onclick="correctAidDelivery(&quot;'+esc(id)+'&quot;,'+i+')">تصحيح سجل التسليم</button>':it.status==='excluded'?'<button class="secondary" onclick="reinstateAidRecipient(&quot;'+esc(id)+'&quot;,'+i+')">إعادة إدراج</button>':'<button onclick="recordAidDelivery(&quot;'+esc(id)+'&quot;,'+i+')">تسجيل التسليم</button><button class="secondary" onclick="excludeAidRecipient(&quot;'+esc(id)+'&quot;,'+i+')">استبعاد</button>';action+='<button class="secondary" onclick="correctAidRecipient(&quot;'+esc(id)+'&quot;,'+i+')">تصحيح بيانات المستفيد</button>';return '<tr><td>'+esc(p?.name||it.patientId)+'<div class="muted">'+esc(it.patientId)+'</div></td><td>'+esc(it.quantity)+' '+esc(b.unit)+'</td><td>'+status+'</td><td>'+action+'</td></tr>'}).join('');
  html+='</tbody></table></div><div class="actions">';
  if(b.status==='open')html+='<button onclick="closeAidBatch(&quot;'+esc(id)+'&quot;)">إغلاق الدفعة</button><button class="warn" onclick="cancelAidBatch(&quot;'+esc(id)+'&quot;)">إلغاء الدفعة</button>';
  if(b.status==='closed')html+='<button onclick="reopenAidBatch(&quot;'+esc(id)+'&quot;)">إعادة فتح الدفعة</button>';
@@ -618,6 +618,24 @@ async function cancelAidBatch(id){
  if((b.items||[]).some(i=>i.delivered))return alert('لا يمكن إلغاء دفعة تم فيها تسجيل تسليم فعلي. استخدم التصحيح الإداري.');
  const reason=prompt('سبب إلغاء الدفعة (إلزامي):');if(!reason?.trim())return alert('سبب الإلغاء مطلوب.');
  if(!confirm('تأكيد إلغاء الدفعة '+b.id+'؟'))return;b.status='canceled';b.canceledAt=stamp();b.cancelReason=reason.trim();b.history=b.history||[];b.history.push({action:'إلغاء الدفعة',reason:reason.trim(),at:stamp(),by:'مدير التطبيق'});await save();openAidBatch(id);
+}
+
+
+async function correctAidRecipient(id,index){
+ const b=aidBatches.find(x=>x.id===id),it=b?.items?.[index];if(!b||b.status!=='closed'||!it)return alert('تصحيح بيانات المستفيد متاح بعد إغلاق الدفعة.');
+ if((await verifyAdmin())===false)return;
+ const oldId=String(it.patientId),newId=prompt('أدخل رقم هوية المريض الصحيح:',oldId);if(newId===null)return;
+ if(!needPatient(newId))return alert('لم يتم العثور على مريض بهذا الرقم في قاعدة بيانات سند.');
+ if((b.items||[]).some((x,i)=>i!==index&&String(x.patientId)===String(newId)))return alert('المريض موجود مسبقاً في الدفعة.');
+ if(String(newId)===oldId)return;
+ const reason=prompt('سبب تصحيح بيانات المستفيد (إلزامي):');if(!reason?.trim())return alert('سبب التصحيح مطلوب.');
+ const oldPatient=needPatient(oldId),newPatient=needPatient(newId);
+ const linked=needs.find(n=>n.distributionBatchId===id&&n.patientId===oldId&&n.status==='fulfilled');
+ it.patientId=String(newId);if(it.receiver?.type==='patient'){it.receiver.name=newPatient.name;it.receiver.id=newPatient.id||newId;it.receiverName=newPatient.name;it.receiverId=newPatient.id||newId}
+ it.corrections=it.corrections||[];it.corrections.push({field:'المريض المستفيد',oldValue:{id:oldId,name:oldPatient?.name||''},newValue:{id:String(newId),name:newPatient.name},reason:reason.trim(),at:stamp(),by:'مدير التطبيق'});
+ if(linked){linked.history=linked.history||[];linked.history.push({action:'تصحيح ربط التلبية بالمريض',oldPatientId:oldId,newPatientId:String(newId),reason:reason.trim(),at:stamp(),by:'مدير التطبيق'});linked.patientId=String(newId)}
+ b.history=b.history||[];b.history.push({action:'تصحيح بيانات المستفيد',oldPatientId:oldId,newPatientId:String(newId),reason:reason.trim(),at:stamp(),by:'مدير التطبيق'});
+ await save();openAidBatch(id);
 }
 
 async function correctAidDelivery(id,index){
