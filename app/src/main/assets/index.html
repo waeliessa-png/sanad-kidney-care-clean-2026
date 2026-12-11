@@ -377,8 +377,9 @@ function needStatusLabel(v){return ({needs:'يحتاج',reviewing:'قيد الد
 function needPriorityLabel(v){return ({normal:'عادية',urgent:'عاجلة',critical:'عاجلة جداً'})[v]||'عادية'}
 function activeNeedStatus(v){return ['needs','reviewing','approved'].includes(v)}
 function needTypeById(id){return aidTypes.find(x=>x.id===id)}
+function aidTypeUnit(t){return t?.currency?t.unit+' ('+(t.currency==='USD'?'دولار':'شيكل')+')':(t?.unit||'')}
 function needPatient(id){return patients.find(x=>key(x)===String(id))}
-function needTypeOptions(){return aidTypes.filter(x=>x.active!==false).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' — '+esc(x.unit||'بدون وحدة')+'</option>').join('')}
+function needTypeOptions(){return aidTypes.filter(x=>x.active!==false).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' — '+esc(aidTypeUnit(x)||'بدون وحدة')+'</option>').join('')}
 function needPreviousReceipts(pid,tid){
  const a=needs.filter(n=>n.patientId===String(pid)&&n.typeId===String(tid)&&n.status==='fulfilled'&&!n.distributionBatchId).map(n=>({date:n.fulfilledAt||n.updatedAt||n.createdAt,source:'طلب احتياج'}));
  const b=aidBatches.flatMap(d=>(d.items||[]).filter(i=>String(i.patientId)===String(pid)&&i.delivered&&String(d.aidTypeId)===String(tid)).map(i=>({date:i.deliveredAt||'',source:'دفعة '+(d.id||'')+' — '+(d.donorName||'')+' — الكمية '+(i.quantity||1)+' '+(d.unit||'')})));
@@ -417,8 +418,8 @@ async function toggleAidType(id){const t=needTypeById(id);if(!t)return;t.active=
 function updateNeedTypeFields(){
  const t=needTypeById(document.getElementById('need_type')?.value),q=document.getElementById('need_quantity'),h=document.getElementById('need_type_hint');
  if(!t){if(h)h.textContent='اختر نوع الاحتياج لمعرفة وحدة القياس وسياسة التكرار.';if(q)q.required=false;return}
- if(h)h.textContent='وحدة القياس: '+t.unit+' | '+(t.quantityRequired?'الكمية مطلوبة':'الكمية اختيارية')+' | '+(t.repeatPolicy==='one_time'?'لمرة واحدة':'قابلة للتكرار');
- if(q){q.required=!!t.quantityRequired;q.placeholder=t.quantityRequired?'أدخل الكمية بوحدة '+t.unit:'الكمية اختيارية ('+t.unit+')'}
+ if(h)h.textContent='وحدة القياس: '+aidTypeUnit(t)+' | '+(t.quantityRequired?'الكمية مطلوبة':'الكمية اختيارية')+' | '+(t.repeatPolicy==='one_time'?'لمرة واحدة':'قابلة للتكرار');
+ if(q){q.required=!!t.quantityRequired;q.placeholder=t.quantityRequired?'أدخل الكمية بوحدة '+aidTypeUnit(t):'الكمية اختيارية ('+aidTypeUnit(t)+')'}
 }
 async function readNeedFiles(files){
  return Promise.all([...files].map(file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve({name:file.name,type:file.type||'application/octet-stream',size:file.size,dataUrl:String(r.result||''),addedAt:stamp()});r.onerror=()=>reject(r.error||new Error('تعذر قراءة المرفق'));r.readAsDataURL(file)})));
@@ -438,7 +439,7 @@ async function createNeedRequest(e){
   exception={reason:reason.trim(),approvedBy:'مدير التطبيق',approvedAt:stamp(),previousReceipts:previous};
  }else if(previous.length&&!confirm('تنبيه: سبق للمريض استلام هذا النوع. هل تريد متابعة تسجيل طلب جديد؟'))return;
  let attachments=[];try{attachments=await readNeedFiles(document.getElementById('need_attachments').files)}catch(err){return alert('تعذر قراءة المرفقات: '+err.message)}
- const n={id:'SND-N-'+Date.now(),patientId,typeId,typeName:t.name,unit:t.unit,quantity,description:document.getElementById('need_description').value.trim(),notes:document.getElementById('need_notes').value.trim(),priority,status:'needs',createdAt:date,createdAtISO:new Date(date+'T12:00:00').toISOString(),createdBy:'مدير التطبيق',attachments,repeatException:exception,history:[{status:'needs',at:stamp(),by:'مدير التطبيق',reason:'تسجيل الطلب'}]};
+ const n={id:'SND-N-'+Date.now(),patientId,typeId,typeName:t.name,unit:aidTypeUnit(t),quantity,description:document.getElementById('need_description').value.trim(),notes:document.getElementById('need_notes').value.trim(),priority,status:'needs',createdAt:date,createdAtISO:new Date(date+'T12:00:00').toISOString(),createdBy:'مدير التطبيق',attachments,repeatException:exception,history:[{status:'needs',at:stamp(),by:'مدير التطبيق',reason:'تسجيل الطلب'}]};
  needs.push(n);await save();alert('تم تسجيل طلب الاحتياج.');
 }
 function needCards(list){
@@ -476,7 +477,7 @@ async function editNeedRequest(id){
  const typeName=prompt('نوع الاحتياج (اكتب الاسم كما يظهر في القائمة):',n.typeName);if(typeName===null)return;
  const t=aidTypes.find(x=>norm(x.name)===norm(typeName));if(!t)return alert('نوع الاحتياج غير موجود في القائمة.');
  if(needs.some(x=>x.id!==id&&x.patientId===n.patientId&&x.typeId===t.id&&activeNeedStatus(x.status)))return alert('لدى المريض طلب قائم من النوع المحدد.');
- const qraw=prompt('الكمية المطلوبة ('+t.unit+'):',n.quantity===null?'':String(n.quantity));if(qraw===null)return;const quantity=qraw.trim()===''?null:Number(qraw);
+ const qraw=prompt('الكمية المطلوبة ('+aidTypeUnit(t)+'):',n.quantity===null?'':String(n.quantity));if(qraw===null)return;const quantity=qraw.trim()===''?null:Number(qraw);
  if(t.quantityRequired&&(!Number.isFinite(quantity)||quantity<=0))return alert('الكمية مطلوبة ويجب أن تكون أكبر من صفر.');
  if(qraw.trim()!==''&&(!Number.isFinite(quantity)||quantity<=0))return alert('الكمية غير صحيحة.');
  const description=prompt('وصف الاحتياج:',n.description||'');if(description===null)return;const notes=prompt('ملاحظات:',n.notes||'');if(notes===null)return;
@@ -485,7 +486,7 @@ async function editNeedRequest(id){
  const previous=needPreviousReceipts(n.patientId,t.id);let exception=n.repeatException||null;
  if(t.repeatPolicy==='one_time'&&previous.length&&n.typeId!==t.id){if((await verifyAdmin())===false)return;const why=prompt('سبق صرف هذا النوع. اكتب سبب الاستثناء:');if(!why?.trim())return alert('سبب الاستثناء إلزامي.');exception={reason:why.trim(),approvedBy:'مدير التطبيق',approvedAt:stamp(),previousReceipts:previous}}
  const old={typeId:n.typeId,typeName:n.typeName,unit:n.unit,quantity:n.quantity,description:n.description,notes:n.notes,priority:n.priority};
- n.typeId=t.id;n.typeName=t.name;n.unit=t.unit;n.quantity=quantity;n.description=description;n.notes=notes;n.priority=priority==='3'?'critical':priority==='2'?'urgent':'normal';n.repeatException=exception;n.updatedAt=stamp();
+ n.typeId=t.id;n.typeName=t.name;n.unit=aidTypeUnit(t);n.quantity=quantity;n.description=description;n.notes=notes;n.priority=priority==='3'?'critical':priority==='2'?'urgent':'normal';n.repeatException=exception;n.updatedAt=stamp();
  n.history=n.history||[];n.history.push({action:'تعديل بيانات الطلب',at:stamp(),by:'مدير التطبيق',reason,old,new:{typeId:n.typeId,typeName:n.typeName,unit:n.unit,quantity:n.quantity,description:n.description,notes:n.notes,priority:n.priority}});await save();
 }
 function needsReportRows(kind){
